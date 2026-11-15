@@ -1,7 +1,27 @@
-# Runner boundary (Phase 3)
+# Bounded preview runner (Phase 3 foundation)
 
-No runner is started in Phase 1. Generated code must not execute on the host.
-The future trusted launcher runs on a dedicated disposable worker/VM and uses
-typed, allowlisted operations. Untrusted containers receive no Docker socket,
-host credentials, repository token, or outbound network. Apply non-root execution,
-read-only root filesystem, dropped capabilities, and resource/time limits.
+The local operator can run `scripts/run-approved-preview.ps1 -RunId <run-id>`
+after signing in credentials are available as `LOCAL_LOGIN_PASSWORD`. The script
+fetches the saved preview from the loopback API, which only creates previews
+after a matching plan approval, and starts a disposable Docker container.
+
+This is deliberately not a general code runner. It accepts only the exact
+fixed preview patch and pinned fixture commit; task-generated code, arbitrary
+commands, API-triggered execution, repository writes, and publication are not
+supported. The container has no network, credentials, Docker socket, or host
+repository mount. It runs non-root with a read-only root filesystem, dropped
+capabilities, no-new-privileges, a PID/memory/CPU limit, and a bounded writable
+temporary filesystem. It applies the patch to a temporary fixture clone and
+runs only `python -m unittest discover -s tests -v`.
+
+The preview source, patch, and commit are duplicated here intentionally as a
+strict allowlist; changed previews are rejected rather than executed. Keep the
+patch byte-for-byte synchronized with `ChangePreview` and run the runner tests
+when updating it.
+
+Docker is not considered a sufficient boundary for hostile or arbitrary
+generated code. Do not remove these restrictions or generalize the accepted
+patch. Before expanding beyond this fixed demonstration, use a dedicated
+disposable worker/VM, authoritative approval enforcement, typed allowlisted
+operations, strict path and command policies, stronger resource/network
+controls, durable jobs, cancellation, and security testing.

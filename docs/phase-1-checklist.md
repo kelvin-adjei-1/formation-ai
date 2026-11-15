@@ -12,7 +12,10 @@
 - [x] Mock/OpenAI planning adapter with bounded, pinned fixture context.
 - [x] Verify a live OpenAI request with a locally configured key.
 - [x] Show a fixed fixture-only diff after a matching plan approval.
-- [ ] Isolated code changes, test execution, review, and publication.
+- [x] Run only the fixed example patch and fixture tests in a restricted,
+  disposable local container.
+- [ ] Isolated execution for generated changes, review workflows, and
+  publication.
 
 The full MVP in the original plan is not complete. See
 [verification](verification.md) for actual build and runtime evidence.
