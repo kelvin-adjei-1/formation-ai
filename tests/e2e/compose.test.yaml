@@ -1,0 +1,9 @@
+services:
+  postgres:
+    ports: !override ["127.0.0.1:15434:5432"]
+  api:
+    ports: !override ["127.0.0.1:15080:8080"]
+  orchestrator:
+    ports: !override ["127.0.0.1:18000:8000"]
+  web:
+    ports: !override ["127.0.0.1:14200:80"]

@@ -2,7 +2,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
-import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 
 interface Project { id: string; name: string; repository: string; baseCommit: string }
 interface Task { taskId: string; runId: string; description: string; status: string; createdAt: string }
@@ -18,11 +18,24 @@ interface Plan {
 @Component({
   selector: 'app-root', standalone: true, imports: [FormsModule, DatePipe],
   template: `
-  <header><a href="/" class="brand">F<span>FormationAI</span></a><span class="phase">PLANNING DEMO</span></header>
+  <header><a href="/" class="brand">F<span>FormationAI</span></a><span class="phase">PLANNING WORKSPACE</span>
+    @if (signedIn()) { <button class="link" type="button" (click)="logout()">Sign out</button> }</header>
   <main>
+    @if (checkingSession()) { <p role="status">Checking your session…</p> }
+    @else if (!signedIn()) {
+      <section class="card login"><h1>Sign in</h1>
+        <p class="muted">Use the local workspace password configured by the project owner.</p>
+        <form (ngSubmit)="login()">
+          <label for="password">Workspace password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" [(ngModel)]="password" required>
+          <div class="actions"><button type="submit" [disabled]="authBusy() || !password">Sign in</button></div>
+        </form>
+        @if (authError()) { <p role="alert" class="error">{{authError()}}</p> }
+      </section>
+    } @else {
     <section class="intro"><p class="eyebrow">YOUR ENGINEERING WORKSPACE</p>
       <h1>Start with a clear task.</h1>
-      <p>Capture a request, review an illustrative plan, and record a decision.</p>
+      <p>Capture a request, review a proposed plan, and record a decision.</p>
     </section>
     <div class="layout">
       <section class="card">
@@ -37,18 +50,18 @@ interface Plan {
             placeholder="Add a health endpoint returning a documented status response, with a passing test."></textarea>
           <div class="form-footer"><small>{{description.length}} / 4000 characters</small>
             <button type="submit" [disabled]="saving() || loading() || !projectId || description.trim().length < 10">
-              {{saving() ? 'Creating…' : 'Create mock plan →'}}
+              {{saving() ? 'Planning…' : 'Create plan →'}}
             </button>
           </div>
         </form>
-        <p class="notice"><strong>Local demo only.</strong> Plans are templates, not AI analysis. Approvals do not start work.
-          No authentication, repository edits, test execution, or publication is enabled.</p>
+        <p class="notice"><strong>Local workspace only.</strong> If OpenAI is configured, your task and public fixture
+          are sent to OpenAI. Do not submit sensitive content. Approval does not run code.</p>
         @if (message()) { <p role="status" class="success">{{message()}}</p> }
         @if (error()) { <p role="alert" class="error">{{error()}}</p> }
       </section>
       <aside><div class="card compact"><p class="eyebrow">THE WORKFLOW</p>
         <ol><li class="active">Submit a requirement <span>Available now</span></li>
-          <li class="active">Review a mock plan <span>Available now</span></li>
+          <li class="active">Review a plan <span>Available now</span></li>
           <li>Implement, test & review <span>Not yet enabled</span></li>
           <li>Approve a pull request <span>Not yet enabled</span></li></ol>
       </div><p class="aside-note">One fixture repository.<br>Review before execution.</p></aside>
@@ -56,7 +69,7 @@ interface Plan {
     <section class="history"><div class="section-title"><h2>Saved tasks</h2>
       <button class="link" type="button" (click)="load()">Refresh</button></div>
       @if (loading()) { <p class="muted" role="status">Connecting to your workspace…</p> }
-      @else if (tasks().length === 0 && !error()) { <div class="empty">Your first task starts here. Create a mock plan above.</div> }
+      @else if (tasks().length === 0 && !error()) { <div class="empty">Your first task starts here. Create a plan above.</div> }
       @for (t of tasks(); track t.taskId) {
         <article class="task"><div><h3>{{t.description}}</h3>
           <p>{{t.createdAt | date:'medium'}} · Run {{t.runId}}</p>
@@ -66,13 +79,16 @@ interface Plan {
     </section>
     @if (selectedRun()) {
       <section class="history card plan" aria-labelledby="plan-heading">
-        <div class="section-title"><div><p class="eyebrow">PLAN REVIEW · MOCK</p><h2 id="plan-heading">Review the proposed approach</h2></div>
+        <div class="section-title"><div><p class="eyebrow">PLAN REVIEW</p><h2 id="plan-heading">Review the proposed approach</h2></div>
           <button class="link" type="button" (click)="closePlan()">Close</button></div>
         @if (planLoading()) { <p role="status" class="muted">Loading plan…</p> }
         @if (planError()) { <p role="alert" class="error">{{planError()}}</p> }
         @if (plan(); as p) {
-          <p class="notice">This deterministic template does not inspect the repository or use OpenAI.
-            Review and refine its criteria before relying on them. A decision will not run code.</p>
+          @if (p.content.source === 'deterministic-mock') {
+            <p class="notice">This is a mock template, not repository analysis. A decision will not run code.</p>
+          } @else {
+            <p class="notice">This plan was generated by OpenAI using the pinned fixture. Review it carefully; a decision will not run code.</p>
+          }
           <div class="plan-meta"><span>Version {{p.version}}</span><span>{{statusLabel(p.status)}}</span></div>
           <h3>Request</h3><p class="plan-text">{{p.content.userStory}}</p>
           <h3>Suggested acceptance criteria</h3><ul>@for (item of p.content.acceptanceCriteria; track $index) { <li>{{item}}</li> }</ul>
@@ -89,15 +105,36 @@ interface Plan {
         }
       </section>
     }
-  </main><footer>FORMATIONAI <span>Local planning demo · v0.2</span></footer>`
+    }
+  </main><footer>FORMATIONAI <span>Local planning workspace · v0.3</span></footer>`
 })
 class App implements OnInit {
   projects = signal<Project[]>([]); tasks = signal<Task[]>([]); loading = signal(true);
   saving = signal(false); deciding = signal(false); error = signal(''); message = signal('');
   selectedRun = signal(''); plan = signal<Plan | null>(null); planLoading = signal(false); planError = signal('');
+  signedIn = signal(false); checkingSession = signal(true); authBusy = signal(false); authError = signal(''); password = '';
   projectId = ''; description = '';
   constructor(private http: HttpClient) {}
-  ngOnInit() { this.load(); }
+  ngOnInit() {
+    this.http.get('/api/session').subscribe({
+      next: () => { this.signedIn.set(true); this.checkingSession.set(false); this.load(); },
+      error: (e: HttpErrorResponse) => { this.checkingSession.set(false); if (e.status !== 401) this.authError.set('Cannot reach the workspace. Check the API.'); }
+    });
+  }
+  login() {
+    if (this.authBusy() || !this.password) return;
+    this.authBusy.set(true); this.authError.set('');
+    this.http.post('/api/session', {password: this.password}).subscribe({
+      next: () => { this.password = ''; this.authBusy.set(false); this.signedIn.set(true); this.load(); },
+      error: (e: HttpErrorResponse) => { this.password = ''; this.authBusy.set(false); this.authError.set(e.status === 401 ? 'Incorrect password.' : e.status === 429 ? 'Too many attempts. Try again later.' : 'Unable to sign in. Check the workspace connection.'); }
+    });
+  }
+  logout() {
+    this.http.delete('/api/session').subscribe({
+      next: () => { this.signedIn.set(false); this.tasks.set([]); this.projects.set([]); this.closePlan(); this.message.set(''); this.error.set(''); },
+      error: () => this.authError.set('Could not sign out. Try again.')
+    });
+  }
   load() {
     this.loading.set(true); this.error.set('');
     this.http.get<Project[]>('/api/projects').subscribe({
@@ -106,18 +143,27 @@ class App implements OnInit {
         if (!p.some(project => project.id === this.projectId)) this.projectId = p[0]?.id ?? '';
         this.http.get<Task[]>('/api/tasks').subscribe({
           next: t => { this.tasks.set(t); this.loading.set(false); },
-          error: () => this.connectionError()
+          error: e => this.connectionError(e)
         });
-      }, error: () => this.connectionError()
+      }, error: e => this.connectionError(e)
     });
   }
-  connectionError() { this.loading.set(false); this.error.set('Could not connect to the workspace. Check that the API and database are running.'); }
+  sessionExpired(e: HttpErrorResponse): boolean {
+    if (e.status !== 401) return false;
+    this.signedIn.set(false); this.tasks.set([]); this.projects.set([]); this.closePlan();
+    this.authError.set('Your session expired. Sign in again.');
+    return true;
+  }
+  connectionError(e: HttpErrorResponse) {
+    this.loading.set(false);
+    if (!this.sessionExpired(e)) this.error.set('Could not connect to the workspace. Check that the API and database are running.');
+  }
   submit() {
     if (this.saving() || !this.projectId || this.description.trim().length < 10 || this.description.trim().length > 4000) return;
     this.saving.set(true); this.error.set(''); this.message.set('');
     this.http.post<{runId: string}>('/api/tasks', {projectId: this.projectId, description: this.description.trim()}).subscribe({
-      next: r => { this.saving.set(false); this.description = ''; this.message.set('Task saved and mock plan created.'); this.load(); this.showPlan(r.runId); },
-      error: (e: HttpErrorResponse) => { this.saving.set(false); this.error.set(e.status === 400 ? 'Check the task details and try again.' : 'Could not save the task. Please try again.'); }
+      next: r => { this.saving.set(false); this.description = ''; this.message.set('Task and plan saved.'); this.load(); this.showPlan(r.runId); },
+      error: (e: HttpErrorResponse) => { this.saving.set(false); if (!this.sessionExpired(e)) this.error.set(e.status === 400 ? 'Check the task details and try again.' : e.status === 502 ? 'Planning failed. Check the provider settings and try again.' : 'Could not save the task. Please try again.'); }
     });
   }
   showPlan(runId: string) {
@@ -127,7 +173,7 @@ class App implements OnInit {
       error: (e: HttpErrorResponse) => {
         if (this.selectedRun() === runId) {
           this.planLoading.set(false);
-          this.planError.set(e.status === 404 ? 'This older task has no mock plan. Create a new task to review one.' : 'Could not load the plan. Try again.');
+          if (!this.sessionExpired(e)) this.planError.set(e.status === 404 ? 'This plan is not available.' : 'Could not load the plan. Try again.');
         }
       }
     });
@@ -138,12 +184,12 @@ class App implements OnInit {
     if (!p || this.deciding() || p.status !== 'AwaitingPlanApproval') return;
     this.deciding.set(true); this.planError.set('');
     this.http.post('/api/runs/' + p.runId + '/plan-approval', {
-      planVersion: p.version, artifactHash: p.artifactHash, approved
+      planVersion: p.version, artifactHash: p.artifactHash, baseCommit: p.baseCommit, approved
     }).subscribe({
       next: () => { this.deciding.set(false); this.load(); if (this.selectedRun() === p.runId) this.showPlan(p.runId); },
       error: (e: HttpErrorResponse) => {
         this.deciding.set(false);
-        if (this.selectedRun() === p.runId) this.planError.set(e.status === 409
+        if (this.selectedRun() === p.runId && !this.sessionExpired(e)) this.planError.set(e.status === 409
           ? 'The plan or its status changed. Reopen the plan before deciding.' : 'Could not record the decision. Try again.');
       }
     });
@@ -152,4 +198,6 @@ class App implements OnInit {
     return ({AwaitingPlanApproval: 'Awaiting review', PlanApproved: 'Approved', PlanRejected: 'Rejected'} as Record<string, string>)[status] ?? status;
   }
 }
-bootstrapApplication(App, {providers: [provideHttpClient()]}).catch(console.error);
+bootstrapApplication(App, {providers: [provideHttpClient(withInterceptors([
+  (request, next) => next(request.method === 'GET' ? request : request.clone({setHeaders: {'X-FormationAI-Request': '1'}}))
+]))]}).catch(console.error);

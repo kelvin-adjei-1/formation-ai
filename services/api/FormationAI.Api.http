@@ -1,6 +1,16 @@
 @baseUrl = http://localhost:5080
 @runId = replace-with-run-id
 @planHash = replace-with-hash-from-plan-response
+@baseCommit = replace-with-base-commit-from-plan-response
+
+### Sign in using the local development password (do not save real secrets here)
+POST {{baseUrl}}/api/session
+Content-Type: application/json
+X-FormationAI-Request: 1
+
+{
+  "password": "replace-locally"
+}
 
 ### Projects
 GET {{baseUrl}}/api/projects
@@ -8,6 +18,7 @@ GET {{baseUrl}}/api/projects
 ### Submit a task for the fixture
 POST {{baseUrl}}/api/tasks
 Content-Type: application/json
+X-FormationAI-Request: 1
 
 {
   "projectId": "11111111-1111-4111-8111-111111111111",
@@ -20,9 +31,11 @@ GET {{baseUrl}}/api/runs/{{runId}}/plan
 ### Record a local demo decision
 POST {{baseUrl}}/api/runs/{{runId}}/plan-approval
 Content-Type: application/json
+X-FormationAI-Request: 1
 
 {
   "planVersion": 1,
   "artifactHash": "{{planHash}}",
+  "baseCommit": "{{baseCommit}}",
   "approved": true
 }
