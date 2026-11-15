@@ -111,6 +111,7 @@ app.MapGet("/api/runs/{id:guid}", async (Guid id, CancellationToken ct) => {
     return await r.ReadAsync(ct) ? Results.Ok(new { runId=r.GetGuid(0),taskId=r.GetGuid(1),status=r.GetString(2),baseCommit=r.GetString(3),revisionCount=r.GetInt32(4),description=r.GetString(5),createdAt=r.GetDateTime(6) }) : Results.NotFound();
 }).RequireAuthorization();
 app.MapPlanning();
+app.MapChangePreviews();
 app.Run();
 record CreateTask(Guid ProjectId, string? Description);
 sealed class SafeExceptionHandler(ILogger<SafeExceptionHandler> logger) : Microsoft.AspNetCore.Diagnostics.IExceptionHandler
