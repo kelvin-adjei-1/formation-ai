@@ -51,6 +51,49 @@ docker compose --env-file .env -f infra/compose.yaml down
 The database volume remains after `down`. Do not use `down -v` unless you
 intend to remove all locally saved tasks and decisions.
 
+## Use a hosted Neon PostgreSQL database
+
+[Neon](https://neon.com/pricing) has a free PostgreSQL plan suitable for a
+prototype. This application can keep its local Docker database or use a
+separate Neon database. Switching does **not** copy existing tasks.
+
+1. Create a Neon project and a development branch. Branches clone their parent,
+   so create a new empty database on that branch if you need a fresh start.
+2. Obtain the branch's **direct** connection details from the Neon console.
+   The API performs migrations at startup, so the role must be allowed to create
+   tables and indexes. For this local prototype, the database owner role works.
+3. Create a local file named `.env.neon` in the project root (never commit or
+   share it). Add your Npgsql connection string in this format:
+
+   ```text
+   NEON_CONNECTION_STRING='Host=YOUR_DIRECT_HOST;Database=YOUR_DATABASE;Username=YOUR_ROLE;Password=YOUR_PASSWORD;SSL Mode=VerifyFull'
+   ```
+
+   Replace the placeholders with your own connection details. If a value contains
+   special characters, quote it according to Npgsql connection-string rules and
+   escape any single quote in the dotenv value with `\'`.
+4. From the project root, ensure `.env` exists as described above, then run:
+
+   ```powershell
+   docker compose --env-file .env --env-file .env.neon -f infra/compose.yaml -f infra/compose.neon.yaml up --build -d api web orchestrator
+   ```
+
+   Open http://localhost:4200 and create a task. On startup, the API applies its
+   versioned SQL migrations and seeds the fixture project. The browser never
+   connects to PostgreSQL directly.
+5. To return to the local Docker database, run:
+
+   ```powershell
+   docker compose --env-file .env -f infra/compose.yaml up -d api web orchestrator
+   ```
+
+The local PostgreSQL container may remain running when switching; its data is
+not removed. For Neon, the persistence script accepts `-Neon` so it uses the
+same Compose configuration when restarting the API. Keep the application local:
+using a cloud database does not add authentication to the app. For shared or
+production use, add authentication and authorization and separate migration
+credentials from a least-privilege application role.
+
 ## Verify
 
 With the stack running and Python 3 available:
@@ -59,6 +102,9 @@ With the stack running and Python 3 available:
 python tests/e2e/smoke.py
 powershell -ExecutionPolicy Bypass -File scripts/check-persistence.ps1
 ```
+
+For the Neon configuration, use `powershell -ExecutionPolicy Bypass -File
+scripts/check-persistence.ps1 -Neon` instead.
 
 The checks create test tasks. The smoke check covers validation, plan hashes,
 approval, rejection, stale requests, and concurrent decisions. The persistence

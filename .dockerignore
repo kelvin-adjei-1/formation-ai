@@ -7,4 +7,6 @@
 **/__pycache__
 .git
 .env
+.env.neon
+.neon
 .local

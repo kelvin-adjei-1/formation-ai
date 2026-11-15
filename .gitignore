@@ -1,4 +1,6 @@
 .env
+.env.neon
+.neon
 node_modules/
 dist/
 .angular/

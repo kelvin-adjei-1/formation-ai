@@ -1,3 +1,5 @@
+param([switch]$Neon)
+
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
@@ -7,7 +9,11 @@ try {
     $plan = Invoke-RestMethod "http://127.0.0.1:5080/api/runs/$($created.runId)/plan"
     $decision = @{planVersion=$plan.version; artifactHash=$plan.artifactHash; approved=$true} | ConvertTo-Json
     Invoke-RestMethod "http://127.0.0.1:5080/api/runs/$($created.runId)/plan-approval" -Method Post -ContentType application/json -Body $decision | Out-Null
-    docker compose --env-file .env -f infra/compose.yaml restart api
+    if ($Neon) {
+        docker compose --env-file .env --env-file .env.neon -f infra/compose.yaml -f infra/compose.neon.yaml restart api
+    } else {
+        docker compose --env-file .env -f infra/compose.yaml restart api
+    }
     if ($LASTEXITCODE -ne 0) { throw 'API restart failed.' }
     $ready = $false
     for ($attempt=0; $attempt -lt 30; $attempt++) {

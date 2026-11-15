@@ -1,0 +1,5 @@
+services:
+  api:
+    environment:
+      ConnectionStrings__Database: ${NEON_CONNECTION_STRING:?Set NEON_CONNECTION_STRING in .env.neon}
+    depends_on: !reset {}
