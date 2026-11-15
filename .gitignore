@@ -1,5 +1,6 @@
 .env
 .env.neon
+.env.phase2
 .neon
 node_modules/
 dist/

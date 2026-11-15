@@ -18,11 +18,19 @@ services:
     environment:
       ConnectionStrings__Database: Host=postgres;Database=formationai;Username=formationai;Password=${POSTGRES_PASSWORD}
       ASPNETCORE_ENVIRONMENT: Production
+      LOCAL_LOGIN_PASSWORD: ${LOCAL_LOGIN_PASSWORD:?Set LOCAL_LOGIN_PASSWORD in your phase 2 environment file}
+      INTERNAL_PLANNER_TOKEN: ${INTERNAL_PLANNER_TOKEN:?Set INTERNAL_PLANNER_TOKEN in your phase 2 environment file}
+      PLANNER_URL: http://orchestrator:8000
     ports: ["127.0.0.1:5080:8080"]
     depends_on:
       postgres: {condition: service_healthy}
   orchestrator:
     build: {context: .., dockerfile: services/orchestrator/Dockerfile}
+    environment:
+      INTERNAL_PLANNER_TOKEN: ${INTERNAL_PLANNER_TOKEN:?Set INTERNAL_PLANNER_TOKEN in your phase 2 environment file}
+      PLANNER_PROVIDER: ${PLANNER_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
     ports: ["127.0.0.1:8000:8000"]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]

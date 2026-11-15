@@ -1,171 +1,113 @@
 # FormationAI
 
-FormationAI is an engineering workspace prototype inspired by a human-in-the-loop
-AI development workflow. This repository implements the **planning milestone**:
-a user submits a task against a pinned fixture repository, reviews a deterministic
-mock plan, and records an approval or rejection. Tasks, plan versions, and
-decisions are stored in PostgreSQL.
+FormationAI is a local engineering workspace prototype. It accepts a task for
+one pinned fixture repository, produces a structured plan using a mock or
+OpenAI, and records the local user's decision. PostgreSQL stores the tasks,
+plans, and decisions.
 
-> **Local demo, not an autonomous coding product.** The plan is a template, not
-> an AI-generated repository analysis. OpenAI is the intended future provider but
-> is not integrated or called. There is no authentication or authorization.
-> Decisions cannot trigger code changes, commands, or pull requests. Do not expose
-> this stack publicly or use it for sensitive data.
+**Local development only.** A single shared workspace password protects this
+prototype; it is not a multi-user identity system. It is not safe for public
+deployment. Approvals do not enable code edits, test execution, or publication.
 
-## What you can try
+## Set up the workspace
 
-1. Select the included fixture repository and submit a task.
-2. Review the mock criteria, assumptions, suggested files and tests, risks,
-   pinned commit, and plan fingerprint.
-3. Approve or reject the plan. A decision is bound to the displayed version and
-   SHA-256 hash; stale or duplicate decisions are rejected.
-4. Restart the API and see the task, plan, and decision persist.
-
-Approving the mock is **not** a security gate: a local visitor can make a
-decision without signing in. The application cannot execute the plan.
-
-## Run locally
-
-Prerequisites: Docker Desktop running Linux containers and Docker Compose.
-The first build needs internet access to container and package registries.
-From the `formation-ai` folder in PowerShell:
+Prerequisites: Docker Desktop running Linux containers, Docker Compose, and
+internet access for the initial image build. In PowerShell, from this folder:
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-docker compose --env-file .env -f infra/compose.yaml up --build -d
-docker compose --env-file .env -f infra/compose.yaml ps
+powershell -ExecutionPolicy Bypass -File scripts/setup-planning.ps1
+docker compose --env-file .env --env-file .env.phase2 -f infra/compose.yaml up --build -d
 ```
 
-Open http://localhost:4200. Try:
+The setup script asks for a local password and optionally an OpenAI API key.
+Leave the key blank for a deterministic mock; to use OpenAI, provide a key and
+model ID. The script creates an ignored `.env.phase2` file; it will not
+overwrite an existing file. Never commit or share it. Guard access to it on
+your computer because it contains the password and provider credentials.
 
-> Add a health endpoint returning a documented status response, with a passing test.
+Open http://localhost:4200 and sign in with the password you chose. Submit a
+task, inspect the plan's source and pinned commit, and approve or reject it.
+The fixture context and task are sent to OpenAI when that provider is enabled.
+Use only public-safe, non-sensitive inputs, and be aware that OpenAI usage can
+incur charges. Verify generated output yourself. The mock never calls OpenAI.
+No execution follows a decision.
 
-Service health endpoints: http://localhost:5080/health/live,
-http://localhost:5080/health/ready and http://localhost:8000/health/live.
-All published ports bind to localhost. To stop the stack:
+Old anonymous tasks are deliberately left in the database with no owner and are
+not visible after sign-in. They are not automatically assigned to this user.
+
+To stop the local stack without removing the data volume:
 
 ```powershell
-docker compose --env-file .env -f infra/compose.yaml down
+docker compose --env-file .env --env-file .env.phase2 -f infra/compose.yaml down
 ```
 
-The database volume remains after `down`. Do not use `down -v` unless you
-intend to remove all locally saved tasks and decisions.
+Do not use `down -v` unless you intend to delete local data.
 
-## Use a hosted Neon PostgreSQL database
+## Neon PostgreSQL
 
-[Neon](https://neon.com/pricing) has a free PostgreSQL plan suitable for a
-prototype. This application can keep its local Docker database or use a
-separate Neon database. Switching does **not** copy existing tasks.
+The optional [Neon](https://neon.com/pricing) free plan can host the database.
+Create a separate development branch and an empty database. Obtain the branch's
+direct connection details and put the Npgsql connection string in an ignored
+`.env.neon` file:
 
-1. Create a Neon project and a development branch. Branches clone their parent,
-   so create a new empty database on that branch if you need a fresh start.
-2. Obtain the branch's **direct** connection details from the Neon console.
-   The API performs migrations at startup, so the role must be allowed to create
-   tables and indexes. For this local prototype, the database owner role works.
-3. Create a local file named `.env.neon` in the project root (never commit or
-   share it). Add your Npgsql connection string in this format:
+```text
+NEON_CONNECTION_STRING='Host=YOUR_DIRECT_HOST;Database=YOUR_DATABASE;Username=YOUR_ROLE;Password=YOUR_PASSWORD;SSL Mode=VerifyFull'
+```
 
-   ```text
-   NEON_CONNECTION_STRING='Host=YOUR_DIRECT_HOST;Database=YOUR_DATABASE;Username=YOUR_ROLE;Password=YOUR_PASSWORD;SSL Mode=VerifyFull'
-   ```
+The role needs permission to run migrations. Protect this file like a password.
+Start the app with:
 
-   Replace the placeholders with your own connection details. If a value contains
-   special characters, quote it according to Npgsql connection-string rules and
-   escape any single quote in the dotenv value with `\'`.
-4. From the project root, ensure `.env` exists as described above, then run:
+```powershell
+docker compose --env-file .env --env-file .env.neon --env-file .env.phase2 -f infra/compose.yaml -f infra/compose.neon.yaml up --build -d api web orchestrator
+```
 
-   ```powershell
-   docker compose --env-file .env --env-file .env.neon -f infra/compose.yaml -f infra/compose.neon.yaml up --build -d api web orchestrator
-   ```
+The API applies versioned migrations at startup. Existing anonymous data is
+preserved but inaccessible; migration `003_task_ownership.sql` adds the owner
+column without assigning an owner. Switching databases does not copy data. A
+database owner credential is acceptable only for local prototyping; use
+separate least-privilege application and migration roles for shared use.
 
-   Open http://localhost:4200 and create a task. On startup, the API applies its
-   versioned SQL migrations and seeds the fixture project. The browser never
-   connects to PostgreSQL directly.
-5. To return to the local Docker database, run:
+To switch back to local PostgreSQL:
 
-   ```powershell
-   docker compose --env-file .env -f infra/compose.yaml up -d api web orchestrator
-   ```
-
-The local PostgreSQL container may remain running when switching; its data is
-not removed. For Neon, the persistence script accepts `-Neon` so it uses the
-same Compose configuration when restarting the API. Keep the application local:
-using a cloud database does not add authentication to the app. For shared or
-production use, add authentication and authorization and separate migration
-credentials from a least-privilege application role.
+```powershell
+docker compose --env-file .env --env-file .env.phase2 -f infra/compose.yaml up -d api web orchestrator
+```
 
 ## Verify
 
-With the stack running and Python 3 available:
+With the stack running and Python 3 available, set `LOCAL_LOGIN_PASSWORD` in
+your current PowerShell session to the same local password, then run:
 
 ```powershell
 python tests/e2e/smoke.py
 powershell -ExecutionPolicy Bypass -File scripts/check-persistence.ps1
 ```
 
-For the Neon configuration, use `powershell -ExecutionPolicy Bypass -File
-scripts/check-persistence.ps1 -Neon` instead.
-
-The checks create test tasks. The smoke check covers validation, plan hashes,
-approval, rejection, stale requests, and concurrent decisions. The persistence
-check restarts the API and verifies an approved plan survives. See
-[verification](docs/verification.md) for what has actually been run.
-
-## Develop without container builds
-
-The host baseline is Node 22.12+, .NET 10 SDK, and Python 3.13.
-Start PostgreSQL with Compose, then run the services in separate terminals:
-
-```powershell
-docker compose --env-file .env -f infra/compose.yaml up -d postgres
-# Replace the placeholder with POSTGRES_PASSWORD from your local .env.
-$env:ConnectionStrings__Database='Host=localhost;Port=5434;Database=formationai;Username=formationai;Password=YOUR_LOCAL_PASSWORD'
-dotnet run --project services/api --urls http://127.0.0.1:5080
-```
-
-```powershell
-cd apps/web
-npm ci
-npm start
-```
-
-The optional orchestrator remains an independent health-only skeleton:
-
-```powershell
-python -m venv services/orchestrator/.venv
-services/orchestrator/.venv/Scripts/python -m pip install -r services/orchestrator/requirements.txt
-services/orchestrator/.venv/Scripts/python -m uvicorn main:app --app-dir services/orchestrator --port 8000
-```
+For Neon, add `-Neon` to the persistence script. These commands create test
+records; the smoke suite expects the mock provider. The API restarts during the
+persistence check and invalidates local sessions. Review
+[verification](docs/verification.md) for what has actually been tested.
 
 ## Project layout
 
 ```text
-apps/web/                  Angular task and plan review interface
-services/api/              ASP.NET Core API, planning logic, SQL migrations
-services/orchestrator/     FastAPI health-only future agent service
-services/runner/           Future execution boundary; intentionally disabled
+apps/web/                  Angular sign-in, task form, plan review
+services/api/              ASP.NET Core control plane and SQL migrations
+services/orchestrator/     Authenticated mock/OpenAI planning service
+services/runner/           Future execution boundary, disabled
 packages/contracts/        Task, run, plan and decision schemas
-infra/                     Local Docker Compose configuration
-tests/fixtures/            Small public-safe example repository and Git bundle
-tests/e2e/                 Local workflow smoke checks
-scripts/                   Persistence verification
-docs/                      Architecture, milestone and verification notes
+infra/                     Local and optional Neon Compose configuration
+tests/fixtures/            Public-safe example repository and Git bundle
+tests/e2e/                 Workflow smoke checks
+scripts/                   Local setup and persistence checks
+docs/                      Architecture and verification notes
 ```
 
-The API currently creates mock plans itself; the orchestrator and runner do not
-participate. The fixture commit is recorded in `services/api/fixture-commit.txt`.
-The bundled fixture is only a future test target and is never executed by the app.
+The planner reads only three allowlisted files from the bundled fixture at the
+pinned commit. It never writes to the fixture or executes its code. The API
+authenticates calls to the planner with an internal token. The code-writing
+runner, QA/review loop, and pull-request publishing are not implemented.
 
-## Roadmap and safety
-
-The next milestone needs real identity/authorization, authenticated internal
-communication, validated provider responses, and a reviewed OpenAI adapter.
-The later isolated runner, bounded QA/review loop, and approval-bound GitHub
-publication are **not implemented**. They require a separate security design,
-including worker isolation and server-side authorization, before enabling them.
-See [architecture](docs/architecture.md).
-
-For sharing, upload the `formation-ai` folder as the project root. Keep `.env`,
-`node_modules`, build outputs, virtual environments, and database volumes out of
-the upload; `.gitignore` lists local files to exclude when using Git. Do not add
-API keys or repository tokens to the project.
+Before sharing the project, exclude `.env`, `.env.neon`, `.env.phase2`, build
+outputs, dependencies, and database volumes. Do not put keys in source control.
