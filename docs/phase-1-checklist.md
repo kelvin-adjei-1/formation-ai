@@ -10,7 +10,8 @@
 - [x] Frontend lockfile for reproducible installs.
 - [x] Local single-user authentication and task ownership.
 - [x] Mock/OpenAI planning adapter with bounded, pinned fixture context.
-- [ ] Verify a live OpenAI request with a locally configured key.
+- [x] Verify a live OpenAI request with a locally configured key.
+- [x] Show a fixed fixture-only diff after a matching plan approval.
 - [ ] Isolated code changes, test execution, review, and publication.
 
 The full MVP in the original plan is not complete. See

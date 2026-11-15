@@ -13,6 +13,15 @@ null owner and are inaccessible through the API. Decisions record the local
 identity, version, and SHA-256 hash in one transaction, locking the run to
 reject stale and duplicate decisions.
 
+An approved run can create one persistent, deterministic example diff. The API
+checks the current project and run baseline, latest plan version and hash, and
+matching recorded approval under database locks. The fixed template is pinned
+to the bundled fixture commit; retries return the existing preview. The diff
+and its SHA-256 are stored along with the approved plan identity. This is a
+demonstration, not a change derived from the task or an approval to apply it.
+The preview service neither reads nor writes the working tree, invokes a
+provider, or executes code.
+
 The fixture is read from the bundled Git object database, not the working tree;
 the planner checks the commit against the configured fixture commit. Requests,
 provider output and fixture context are bounded. The provider response is
@@ -23,7 +32,7 @@ validated before a plan is saved; errors do not fall back to a mock plan.
 - Local, single-user prototype only. The password is configured locally and is
   not a managed identity, multi-user access control system, or production-ready
   account management. Cookies use HTTP on localhost. Do not expose the app.
-- No execution, repository writes, test execution, or publication exist.
+- No diff application, repository writes, test execution, or publication exist.
 - The API performs migrations and application writes with the same database role.
   Split credentials and use least privilege before shared deployment.
 - Plan generation is synchronous. Provider failures return an error rather than

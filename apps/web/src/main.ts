@@ -14,6 +14,10 @@ interface Plan {
   runId: string; version: number; artifactHash: string; status: string;
   baseCommit: string; content: PlanContent;
 }
+interface Preview {
+  runId: string; planVersion: number; planHash: string; baseCommit: string;
+  diff: string; diffHash: string; source: string;
+}
 
 @Component({
   selector: 'app-root', standalone: true, imports: [FormsModule, DatePipe],
@@ -35,7 +39,7 @@ interface Plan {
     } @else {
     <section class="intro"><p class="eyebrow">YOUR ENGINEERING WORKSPACE</p>
       <h1>Start with a clear task.</h1>
-      <p>Capture a request, review a proposed plan, and record a decision.</p>
+      <p>Capture a request, review a plan, and explore a safe fixture change preview.</p>
     </section>
     <div class="layout">
       <section class="card">
@@ -62,6 +66,7 @@ interface Plan {
       <aside><div class="card compact"><p class="eyebrow">THE WORKFLOW</p>
         <ol><li class="active">Submit a requirement <span>Available now</span></li>
           <li class="active">Review a plan <span>Available now</span></li>
+          <li class="active">Preview a fixture change <span>Template only; no execution</span></li>
           <li>Implement, test & review <span>Not yet enabled</span></li>
           <li>Approve a pull request <span>Not yet enabled</span></li></ol>
       </div><p class="aside-note">One fixture repository.<br>Review before execution.</p></aside>
@@ -101,17 +106,35 @@ interface Plan {
           @if (p.status === 'AwaitingPlanApproval') {
             <div class="actions"><button type="button" [disabled]="deciding()" (click)="decide(true)">Approve plan</button>
               <button type="button" class="secondary" [disabled]="deciding()" (click)="decide(false)">Reject plan</button></div>
-          } @else { <p class="notice">Decision recorded. Execution is not available in this milestone.</p> }
+          } @else if (p.status === 'PlanApproved') {
+            <section aria-labelledby="preview-heading">
+              <h3 id="preview-heading">Fixture change preview</h3>
+              <p class="notice">This fixed example adds a health route and test to the bundled fixture.
+                It is not generated from your task or plan and may not satisfy either. Nothing is applied or executed.</p>
+              @if (previewLoading()) { <p class="muted" role="status">Loading preview…</p> }
+              @if (previewError()) { <p role="alert" class="error">{{previewError()}}</p> }
+              @if (preview(); as change) {
+                <p class="detail">Pinned commit <code>{{change.baseCommit}}</code><br>
+                  Approved plan SHA-256 <code>{{change.planHash}}</code><br>
+                  Diff SHA-256 <code>{{change.diffHash}}</code></p>
+                <pre class="diff" aria-label="Proposed fixture diff"><code>{{change.diff}}</code></pre>
+              } @else if (!previewLoading()) {
+                <div class="actions"><button type="button" [disabled]="previewBusy()" (click)="createPreview()">
+                  {{previewBusy() ? 'Creating preview…' : 'Create example preview'}}</button></div>
+              }
+            </section>
+          } @else { <p class="notice">Decision recorded. Rejected plans cannot create a preview.</p> }
         }
       </section>
     }
     }
-  </main><footer>FORMATIONAI <span>Local planning workspace · v0.3</span></footer>`
+  </main><footer>FORMATIONAI <span>Local planning workspace · v0.4</span></footer>`
 })
 class App implements OnInit {
   projects = signal<Project[]>([]); tasks = signal<Task[]>([]); loading = signal(true);
   saving = signal(false); deciding = signal(false); error = signal(''); message = signal('');
   selectedRun = signal(''); plan = signal<Plan | null>(null); planLoading = signal(false); planError = signal('');
+  preview = signal<Preview | null>(null); previewLoading = signal(false); previewBusy = signal(false); previewError = signal('');
   signedIn = signal(false); checkingSession = signal(true); authBusy = signal(false); authError = signal(''); password = '';
   projectId = ''; description = '';
   constructor(private http: HttpClient) {}
@@ -168,8 +191,9 @@ class App implements OnInit {
   }
   showPlan(runId: string) {
     this.selectedRun.set(runId); this.plan.set(null); this.planError.set(''); this.planLoading.set(true);
+    this.preview.set(null); this.previewError.set(''); this.previewLoading.set(false);
     this.http.get<Plan>('/api/runs/' + runId + '/plan').subscribe({
-      next: p => { if (this.selectedRun() === runId) { this.plan.set(p); this.planLoading.set(false); } },
+      next: p => { if (this.selectedRun() === runId) { this.plan.set(p); this.planLoading.set(false); if (p.status === 'PlanApproved') this.loadPreview(runId); } },
       error: (e: HttpErrorResponse) => {
         if (this.selectedRun() === runId) {
           this.planLoading.set(false);
@@ -178,7 +202,34 @@ class App implements OnInit {
       }
     });
   }
-  closePlan() { this.selectedRun.set(''); this.plan.set(null); this.planError.set(''); }
+  closePlan() { this.selectedRun.set(''); this.plan.set(null); this.planError.set(''); this.preview.set(null); this.previewError.set(''); this.previewLoading.set(false); }
+  loadPreview(runId: string) {
+    this.previewLoading.set(true); this.previewError.set('');
+    this.http.get<Preview>('/api/runs/' + runId + '/preview').subscribe({
+      next: preview => { if (this.selectedRun() === runId) { this.preview.set(preview); this.previewLoading.set(false); } },
+      error: (e: HttpErrorResponse) => {
+        if (this.selectedRun() === runId) {
+          this.previewLoading.set(false);
+          if (!this.sessionExpired(e) && e.status !== 404) this.previewError.set('Could not load the preview. Reopen the plan to retry.');
+        }
+      }
+    });
+  }
+  createPreview() {
+    const p = this.plan();
+    if (!p || p.status !== 'PlanApproved' || this.previewBusy() || this.previewLoading()) return;
+    this.previewBusy.set(true); this.previewError.set('');
+    this.http.post('/api/runs/' + p.runId + '/preview', {
+      planVersion: p.version, artifactHash: p.artifactHash, baseCommit: p.baseCommit
+    }).subscribe({
+      next: () => { this.previewBusy.set(false); if (this.selectedRun() === p.runId) this.loadPreview(p.runId); },
+      error: (e: HttpErrorResponse) => {
+        this.previewBusy.set(false);
+        if (this.selectedRun() === p.runId && !this.sessionExpired(e)) this.previewError.set(e.status === 409
+          ? 'The approved plan or fixture baseline changed. Reopen the plan.' : 'Could not create the preview. Try again.');
+      }
+    });
+  }
   decide(approved: boolean) {
     const p = this.plan();
     if (!p || this.deciding() || p.status !== 'AwaitingPlanApproval') return;

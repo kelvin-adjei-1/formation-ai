@@ -2,8 +2,8 @@
 
 FormationAI is a local engineering workspace prototype. It accepts a task for
 one pinned fixture repository, produces a structured plan using a mock or
-OpenAI, and records the local user's decision. PostgreSQL stores the tasks,
-plans, and decisions.
+OpenAI, records the local user's decision, and can display a fixed example
+change preview. PostgreSQL stores the tasks, plans, decisions, and previews.
 
 **Local development only.** A single shared workspace password protects this
 prototype; it is not a multi-user identity system. It is not safe for public
@@ -28,6 +28,10 @@ your computer because it contains the password and provider credentials.
 
 Open http://localhost:4200 and sign in with the password you chose. Submit a
 task, inspect the plan's source and pinned commit, and approve or reject it.
+For an approved plan, select **Create example preview** to see a saved diff.
+The fixed example adds a health route and a test to the bundled fixture; it is
+not generated from the task or plan and may not meet the request. It is never
+applied or executed. Preview creation uses no OpenAI request.
 The fixture context and task are sent to OpenAI when that provider is enabled.
 Use only public-safe, non-sensitive inputs, and be aware that OpenAI usage can
 incur charges. Verify generated output yourself. The mock never calls OpenAI.
@@ -81,18 +85,20 @@ your current PowerShell session to the same local password, then run:
 
 ```powershell
 python tests/e2e/smoke.py
+python tests/e2e/test_preview.py
 powershell -ExecutionPolicy Bypass -File scripts/check-persistence.ps1
 ```
 
 For Neon, add `-Neon` to the persistence script. These commands create test
-records; the smoke suite expects the mock provider. The API restarts during the
+records; both suites expect the mock provider, and the preview suite needs Git.
+The API restarts during the
 persistence check and invalidates local sessions. Review
 [verification](docs/verification.md) for what has actually been tested.
 
 ## Project layout
 
 ```text
-apps/web/                  Angular sign-in, task form, plan review
+apps/web/                  Angular sign-in, task form, plan and diff review
 services/api/              ASP.NET Core control plane and SQL migrations
 services/orchestrator/     Authenticated mock/OpenAI planning service
 services/runner/           Future execution boundary, disabled
@@ -107,7 +113,9 @@ docs/                      Architecture and verification notes
 The planner reads only three allowlisted files from the bundled fixture at the
 pinned commit. It never writes to the fixture or executes its code. The API
 authenticates calls to the planner with an internal token. The code-writing
-runner, QA/review loop, and pull-request publishing are not implemented.
+runner, QA/review loop, and pull-request publishing are not implemented. The
+preview template is pinned to one commit; changing the fixture baseline
+requires updating and validating the template before previews can resume.
 
 Before sharing the project, exclude `.env`, `.env.neon`, `.env.phase2`, build
 outputs, dependencies, and database volumes. Do not put keys in source control.
