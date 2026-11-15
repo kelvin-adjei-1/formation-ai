@@ -60,3 +60,48 @@ Live OpenAI generation has not been verified without a configured key and an
 authorized external request. The new migrations have not been applied to the
 existing Neon development database during this check. Repository execution and
 publication remain disabled.
+
+## Phase 2 verification: November 15, 2026
+
+The current source was tested using a separate Compose project and a disposable
+local PostgreSQL volume; the existing Neon database was not changed.
+
+- API build and Angular production build: passed.
+- Mock-provider API smoke suite: passed, including validation, authentication,
+  plan hash, approval, rejection, stale inputs, and concurrent decisions.
+- Fixture and stubbed OpenAI adapter tests: 3 passed.
+- Three additional API journeys: 3 passed after resetting the local login rate
+  limiter. The first attempt hit HTTP 429 because earlier tests had consumed
+  the shared login quota; a restart reset the test limiter before retry.
+- Browser: signed in, created and approved a mock plan, and observed the
+  approved state. This was an interactive browser check, not an automated
+  Playwright test suite.
+- With user approval, one live OpenAI request generated a structured plan
+  with four acceptance criteria for the pinned public fixture. Approval was
+  recorded, and the plan and decision survived an API restart.
+
+Remaining gaps: the Phase 2 migrations and live planning flow were not verified
+against the existing Neon database in this run. Tests do not establish
+production-grade security, multi-user isolation, or readiness for code execution.
+
+## Fixture preview verification: November 15, 2026
+
+The preview was tested on a disposable local Compose stack using the mock
+planner; the existing database and application were not modified.
+
+- API and Angular builds passed. Angular assets use content-hashed filenames.
+- Existing API smoke suite and three stubbed planner tests passed.
+- `tests/e2e/test_preview.py` passed: authentication, request validation,
+  approval and stale identity checks, rejection, concurrent retries, stored
+  diff integrity, and `git apply --check` against the pinned fixture.
+- Additional checks on the disposable database confirmed that an absent
+  matching approval, a changed project baseline, and a different task owner
+  deny preview creation or access. The saved preview and its hash survived an
+  API restart.
+- The example preview was created and inspected interactively in the browser.
+  This was not an automated browser test.
+
+The first preview test found a malformed diff; the template was corrected and
+the test passed on rerun. Migration `005` was tested on a fresh isolated
+database, not on the existing local or Neon databases. No live OpenAI calls,
+fixture code execution, diff application, or publication were performed.
