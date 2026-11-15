@@ -28,3 +28,11 @@ for an unauthenticated local demo and must not be used as an execution gate.
 
 Smoke and persistence checks create sample records in the local database.
 The database volume is retained across normal `docker compose down`.
+
+## Hosted PostgreSQL check
+
+On November 15, 2026, the optional Neon Compose override was tested against
+a newly created, empty database on an isolated development branch. The API
+connected over TLS, applied its migrations, and passed the workflow smoke and
+restart-persistence checks. These checks created sample records in that
+database. Existing local Docker data was not copied.
