@@ -1,0 +1,20 @@
+diff --git a/app.py b/app.py
+--- a/app.py
++++ b/app.py
+@@ -1,4 +1,6 @@
+ def route(path: str) -> tuple[int, dict]:
++    if path == "/health":
++        return 200, {"status": "healthy"}
+     if path == "/":
+         return 200, {"name": "FormationAI fixture"}
+     return 404, {"error": "Not found"}
+diff --git a/tests/test_app.py b/tests/test_app.py
+--- a/tests/test_app.py
++++ b/tests/test_app.py
+@@ -8,2 +8,5 @@ class RouteTests(unittest.TestCase):
++    def test_health(self):
++        self.assertEqual(route("/health"), (200, {"status": "healthy"}))
++
+     def test_unknown(self):
+         self.assertEqual(route("/missing")[0], 404)
+
