@@ -105,3 +105,24 @@ The first preview test found a malformed diff; the template was corrected and
 the test passed on rerun. Migration `005` was tested on a fresh isolated
 database, not on the existing local or Neon databases. No live OpenAI calls,
 fixture code execution, diff application, or publication were performed.
+
+## Bounded runner foundation verification: November 15, 2026
+
+- The runner image built successfully. Its one-shot container was run with
+  `--network none`, a read-only root filesystem, no Linux capabilities,
+  `no-new-privileges`, non-root UID, PID/memory/CPU limits, and a bounded
+  temporary filesystem.
+- The runner accepted the exact fixed preview, checked and applied it to a
+  temporary clone of the pinned fixture, and ran all three fixture tests
+  successfully. It has no host repository mount and cannot accept a modified
+  diff or arbitrary command.
+- `python tests/e2e/test_runner.py`: 4 validation tests passed, including
+  changed diff, changed baseline, and oversized input rejection.
+- `dotnet build services/api --no-restore`: passed with zero warnings and
+  errors. The PowerShell launcher parsed successfully, and its UTF-8 stdin
+  transfer to a container was checked separately.
+
+The authenticated launcher was not exercised end-to-end against an approved
+API run in this check. This fixed-fixture demonstration is not a security
+boundary for hostile or task-generated code. General execution, review,
+publication, and production readiness remain unimplemented.

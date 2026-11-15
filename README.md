@@ -7,7 +7,8 @@ change preview. PostgreSQL stores the tasks, plans, decisions, and previews.
 
 **Local development only.** A single shared workspace password protects this
 prototype; it is not a multi-user identity system. It is not safe for public
-deployment. Approvals do not enable code edits, test execution, or publication.
+deployment. Approvals do not authorize task-generated edits, arbitrary test
+execution, or publication.
 
 ## Set up the workspace
 
@@ -31,11 +32,14 @@ task, inspect the plan's source and pinned commit, and approve or reject it.
 For an approved plan, select **Create example preview** to see a saved diff.
 The fixed example adds a health route and a test to the bundled fixture; it is
 not generated from the task or plan and may not meet the request. It is never
-applied or executed. Preview creation uses no OpenAI request.
+applied by the API or executed automatically. As a bounded Phase 3 demonstration,
+the local operator may run the exact fixed preview and fixture tests inside a
+restricted, disposable container; this does not execute task-generated code.
+Preview creation uses no OpenAI request.
 The fixture context and task are sent to OpenAI when that provider is enabled.
 Use only public-safe, non-sensitive inputs, and be aware that OpenAI usage can
 incur charges. Verify generated output yourself. The mock never calls OpenAI.
-No execution follows a decision.
+Recording a decision does not start execution automatically.
 
 Old anonymous tasks are deliberately left in the database with no owner and are
 not visible after sign-in. They are not automatically assigned to this user.
@@ -86,6 +90,7 @@ your current PowerShell session to the same local password, then run:
 ```powershell
 python tests/e2e/smoke.py
 python tests/e2e/test_preview.py
+python tests/e2e/test_runner.py
 powershell -ExecutionPolicy Bypass -File scripts/check-persistence.ps1
 ```
 
@@ -95,13 +100,23 @@ The API restarts during the
 persistence check and invalidates local sessions. Review
 [verification](docs/verification.md) for what has actually been tested.
 
+To run the fixed approved preview in the restricted container, set
+`LOCAL_LOGIN_PASSWORD` in the current PowerShell session and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/run-approved-preview.ps1 -RunId <run-id>
+```
+
+This is an operator-invoked fixture demonstration only. It accepts no
+task-generated patch and does not modify the host repository or publish changes.
+
 ## Project layout
 
 ```text
 apps/web/                  Angular sign-in, task form, plan and diff review
 services/api/              ASP.NET Core control plane and SQL migrations
 services/orchestrator/     Authenticated mock/OpenAI planning service
-services/runner/           Future execution boundary, disabled
+services/runner/           Restricted fixed-preview execution demonstration
 packages/contracts/        Task, run, plan and decision schemas
 infra/                     Local and optional Neon Compose configuration
 tests/fixtures/            Public-safe example repository and Git bundle
