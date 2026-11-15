@@ -1,0 +1,28 @@
+@baseUrl = http://localhost:5080
+@runId = replace-with-run-id
+@planHash = replace-with-hash-from-plan-response
+
+### Projects
+GET {{baseUrl}}/api/projects
+
+### Submit a task for the fixture
+POST {{baseUrl}}/api/tasks
+Content-Type: application/json
+
+{
+  "projectId": "11111111-1111-4111-8111-111111111111",
+  "description": "Add a health endpoint returning a documented status response, with a passing test."
+}
+
+### Inspect the plan
+GET {{baseUrl}}/api/runs/{{runId}}/plan
+
+### Record a local demo decision
+POST {{baseUrl}}/api/runs/{{runId}}/plan-approval
+Content-Type: application/json
+
+{
+  "planVersion": 1,
+  "artifactHash": "{{planHash}}",
+  "approved": true
+}

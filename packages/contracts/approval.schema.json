@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LocalPlanDecision",
+  "description": "A local demo decision, not an authenticated approval.",
+  "type": "object",
+  "required": ["planVersion", "artifactHash", "approved"],
+  "properties": {
+    "planVersion": { "type": "integer", "minimum": 1 },
+    "artifactHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "approved": { "type": "boolean" }
+  }
+}

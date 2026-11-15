@@ -1,0 +1,7 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://formationai.local/contracts/create-task",
+  "title":"CreateTask","type":"object",
+  "required":["projectId","description"],
+  "properties":{"projectId":{"type":"string","format":"uuid"},"description":{"type":"string","minLength":10,"maxLength":4000}}
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MockPlan",
+  "type": "object",
+  "required": ["source", "userStory", "acceptanceCriteria", "assumptions", "proposedFiles", "proposedTests", "risks", "executionBudget"],
+  "properties": {
+    "source": { "const": "deterministic-mock" },
+    "userStory": { "type": "string" },
+    "acceptanceCriteria": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "assumptions": { "type": "array", "items": { "type": "string" } },
+    "proposedFiles": { "type": "array", "items": { "type": "string" } },
+    "proposedTests": { "type": "array", "items": { "type": "string" } },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "executionBudget": { "type": "string" }
+  }
+}

@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.angular
+**/bin
+**/obj
+**/.venv
+**/__pycache__
+.git
+.env
+.local

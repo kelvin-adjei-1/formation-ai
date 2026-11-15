@@ -1,0 +1,12 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://formationai.local/contracts/run",
+  "title":"Run","type":"object",
+  "required":["runId","taskId","status","baseCommit","revisionCount","description","createdAt"],
+  "properties":{
+    "runId":{"type":"string","format":"uuid"},"taskId":{"type":"string","format":"uuid"},
+    "status":{"enum":["Submitted","Planning","AwaitingPlanApproval","PlanApproved","PlanRejected","Implementing","Testing","Reviewing","AwaitingPublishApproval","Published","Failed","Cancelled"]},
+    "baseCommit":{"type":"string","pattern":"^[0-9a-f]{40}$"},"revisionCount":{"type":"integer","minimum":0,"maximum":2},
+    "description":{"type":"string"},"createdAt":{"type":"string","format":"date-time"}
+  }
+}
