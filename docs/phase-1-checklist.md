@@ -8,8 +8,9 @@
 - [x] Plan review and local approve/reject actions.
 - [x] Transactional decision and rejection of stale or duplicate requests.
 - [x] Frontend lockfile for reproducible installs.
-- [ ] Authentication and authorization. Decisions are only local demo records.
-- [ ] OpenAI/provider integration and real repository analysis.
+- [x] Local single-user authentication and task ownership.
+- [x] Mock/OpenAI planning adapter with bounded, pinned fixture context.
+- [ ] Verify a live OpenAI request with a locally configured key.
 - [ ] Isolated code changes, test execution, review, and publication.
 
 The full MVP in the original plan is not complete. See

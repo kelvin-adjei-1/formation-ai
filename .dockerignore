@@ -8,5 +8,6 @@
 .git
 .env
 .env.neon
+.env.phase2
 .neon
 .local
