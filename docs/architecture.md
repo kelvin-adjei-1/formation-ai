@@ -28,6 +28,11 @@ Phase 1 tasks are retained but have no plan; create a new task for this demo.
 
 Migrations are versioned and applied transactionally under an advisory lock
 on API startup. The database volume persists across normal Compose restarts.
+The optional `infra/compose.neon.yaml` override connects the API to a hosted
+PostgreSQL database using the locally supplied `.env.neon` value; it does not
+copy data from the Docker volume. Use a direct endpoint because the API runs
+migrations at startup. The same credential currently owns migrations and
+application writes; this is appropriate only for the local prototype.
 
 ## Explicit limitations
 
