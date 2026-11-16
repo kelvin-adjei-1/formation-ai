@@ -28,7 +28,7 @@ def load_preview(stream):
     if not isinstance(preview, dict):
         raise InvalidPreview("Preview input must be an object.")
 
-    patch = PATCH_FILE.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
+    patch = PATCH_FILE.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n") + b"\n"
     patch_hash = hashlib.sha256(patch).hexdigest()
     if (
         preview.get("source") != "fixture-template"
@@ -50,7 +50,7 @@ def load_preview(stream):
         uuid.UUID(preview["runId"])
     except (KeyError, TypeError, ValueError) as error:
         raise InvalidPreview("Preview run identity is invalid.") from error
-    return patch + b"\n"
+    return patch
 
 
 def run_command(arguments, cwd=None, input_bytes=None, timeout=30):

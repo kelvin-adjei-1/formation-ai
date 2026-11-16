@@ -12,7 +12,7 @@ import runner
 
 class PreviewValidationTests(unittest.TestCase):
     def setUp(self):
-        patch = runner.PATCH_FILE.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n")
+        patch = runner.PATCH_FILE.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n") + b"\n"
         self.preview = {
             "runId": str(uuid.uuid4()),
             "planVersion": 1,
@@ -29,6 +29,12 @@ class PreviewValidationTests(unittest.TestCase):
 
     def test_rejects_modified_patch_even_with_recomputed_hash(self):
         self.preview["diff"] += "# altered\n"
+        self.preview["diffHash"] = hashlib.sha256(self.preview["diff"].encode()).hexdigest()
+        with self.assertRaises(runner.InvalidPreview):
+            runner.load_preview(io.BytesIO(json.dumps(self.preview).encode()))
+
+    def test_rejects_preview_with_missing_final_newline(self):
+        self.preview["diff"] = self.preview["diff"].rstrip("\n")
         self.preview["diffHash"] = hashlib.sha256(self.preview["diff"].encode()).hexdigest()
         with self.assertRaises(runner.InvalidPreview):
             runner.load_preview(io.BytesIO(json.dumps(self.preview).encode()))
