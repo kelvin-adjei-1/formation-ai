@@ -3,7 +3,8 @@
 The local operator can run `scripts/run-approved-preview.ps1 -RunId <run-id>`
 after signing in credentials are available as `LOCAL_LOGIN_PASSWORD`. The script
 fetches the saved preview from the loopback API, which only creates previews
-after a matching plan approval, and starts a disposable Docker container.
+after a matching plan approval. It also requires a separate approval of the
+exact preview artifact before starting a disposable Docker container.
 
 This is deliberately not a general code runner. It accepts only the exact
 fixed preview patch and pinned fixture commit; task-generated code, arbitrary
@@ -18,6 +19,10 @@ The preview source, patch, and commit are duplicated here intentionally as a
 strict allowlist; changed previews are rejected rather than executed. Keep the
 patch byte-for-byte synchronized with `ChangePreview` and run the runner tests
 when updating it.
+
+Run `python tests/e2e/test_runner_integration.py` with the local mock stack,
+Docker Desktop, and `LOCAL_LOGIN_PASSWORD` set to exercise sign-in through
+approval, preview retrieval, and the launcher as one flow.
 
 Docker is not considered a sufficient boundary for hostile or arbitrary
 generated code. Do not remove these restrictions or generalize the accepted

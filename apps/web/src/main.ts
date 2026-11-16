@@ -16,7 +16,7 @@ interface Plan {
 }
 interface Preview {
   runId: string; planVersion: number; planHash: string; baseCommit: string;
-  diff: string; diffHash: string; source: string;
+  diff: string; diffHash: string; source: string; executionApproval: 'Approved' | 'Rejected' | null;
 }
 
 @Component({
@@ -66,7 +66,7 @@ interface Preview {
       <aside><div class="card compact"><p class="eyebrow">THE WORKFLOW</p>
         <ol><li class="active">Submit a requirement <span>Available now</span></li>
           <li class="active">Review a plan <span>Available now</span></li>
-          <li class="active">Preview a fixture change <span>Template only; no execution</span></li>
+          <li class="active">Preview a fixture change <span>Separate approval required to run the fixed demo</span></li>
           <li>Implement, test & review <span>Not yet enabled</span></li>
           <li>Approve a pull request <span>Not yet enabled</span></li></ol>
       </div><p class="aside-note">One fixture repository.<br>Review before execution.</p></aside>
@@ -110,7 +110,7 @@ interface Preview {
             <section aria-labelledby="preview-heading">
               <h3 id="preview-heading">Fixture change preview</h3>
               <p class="notice">This fixed example adds a health route and test to the bundled fixture.
-                It is not generated from your task or plan and may not satisfy either. Nothing is applied or executed.</p>
+                It is not generated from your task or plan and may not satisfy either. Plan approval alone does not authorize running it.</p>
               @if (previewLoading()) { <p class="muted" role="status">Loading preview…</p> }
               @if (previewError()) { <p role="alert" class="error">{{previewError()}}</p> }
               @if (preview(); as change) {
@@ -118,6 +118,19 @@ interface Preview {
                   Approved plan SHA-256 <code>{{change.planHash}}</code><br>
                   Diff SHA-256 <code>{{change.diffHash}}</code></p>
                 <pre class="diff" aria-label="Proposed fixture diff"><code>{{change.diff}}</code></pre>
+                @if (change.executionApproval === 'Approved') {
+                  <p class="notice">This exact preview is approved for the local fixture demonstration. The API does not start it automatically.</p>
+                } @else if (change.executionApproval === 'Rejected') {
+                  <p class="notice">Execution of this exact preview was rejected. It cannot be run with the current approval.</p>
+                } @else {
+                  <p class="notice">Review the diff and its hash. A separate approval authorizes only this fixed preview and its fixture tests.</p>
+                  <div class="actions">
+                    <button type="button" [disabled]="previewDecisionBusy()" (click)="decidePreview(true)">
+                      {{previewDecisionBusy() ? 'Recording…' : 'Approve exact preview'}}</button>
+                    <button type="button" class="secondary" [disabled]="previewDecisionBusy()" (click)="decidePreview(false)">
+                      Reject preview</button>
+                  </div>
+                }
               } @else if (!previewLoading()) {
                 <div class="actions"><button type="button" [disabled]="previewBusy()" (click)="createPreview()">
                   {{previewBusy() ? 'Creating preview…' : 'Create example preview'}}</button></div>
@@ -134,7 +147,8 @@ class App implements OnInit {
   projects = signal<Project[]>([]); tasks = signal<Task[]>([]); loading = signal(true);
   saving = signal(false); deciding = signal(false); error = signal(''); message = signal('');
   selectedRun = signal(''); plan = signal<Plan | null>(null); planLoading = signal(false); planError = signal('');
-  preview = signal<Preview | null>(null); previewLoading = signal(false); previewBusy = signal(false); previewError = signal('');
+  preview = signal<Preview | null>(null); previewLoading = signal(false); previewBusy = signal(false);
+  previewDecisionBusy = signal(false); previewError = signal('');
   signedIn = signal(false); checkingSession = signal(true); authBusy = signal(false); authError = signal(''); password = '';
   projectId = ''; description = '';
   constructor(private http: HttpClient) {}
@@ -227,6 +241,23 @@ class App implements OnInit {
         this.previewBusy.set(false);
         if (this.selectedRun() === p.runId && !this.sessionExpired(e)) this.previewError.set(e.status === 409
           ? 'The approved plan or fixture baseline changed. Reopen the plan.' : 'Could not create the preview. Try again.');
+      }
+    });
+  }
+  decidePreview(approved: boolean) {
+    const p = this.plan();
+    const change = this.preview();
+    if (!p || !change || p.status !== 'PlanApproved' || change.executionApproval !== null ||
+        this.previewDecisionBusy()) return;
+    this.previewDecisionBusy.set(true); this.previewError.set('');
+    this.http.post('/api/runs/' + p.runId + '/preview-approval', {
+      artifactHash: change.diffHash, baseCommit: change.baseCommit, approved
+    }).subscribe({
+      next: () => { this.previewDecisionBusy.set(false); if (this.selectedRun() === p.runId) this.loadPreview(p.runId); },
+      error: (e: HttpErrorResponse) => {
+        this.previewDecisionBusy.set(false);
+        if (this.selectedRun() === p.runId && !this.sessionExpired(e)) this.previewError.set(e.status === 409
+          ? 'The preview or its approval changed. Reopen the plan before deciding.' : 'Could not record the preview decision. Try again.');
       }
     });
   }

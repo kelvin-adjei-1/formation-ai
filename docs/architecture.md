@@ -22,7 +22,10 @@ demonstration, not a change derived from the task or an approval to apply it.
 The preview service neither reads nor writes the working tree, invokes a
 provider, or executes code. A separate local-only launcher can fetch this
 saved preview and run only its exact pinned fixture patch in a one-shot,
-restricted Docker container; the API cannot start that worker.
+restricted Docker container; the API cannot start that worker. Running even
+this fixed preview requires a second, explicit approval bound to the diff hash,
+project, base commit, plan version, and local actor. Plan approval alone is
+never execution authorization.
 
 The fixture is read from the bundled Git object database, not the working tree;
 the planner checks the commit against the configured fixture commit. Requests,
@@ -36,7 +39,8 @@ validated before a plan is saved; errors do not fall back to a mock plan.
   account management. Cookies use HTTP on localhost. Do not expose the app.
 - The API does not apply diffs, write repositories, execute tests, or publish.
   The local runner is limited to the exact fixed fixture preview and tests; no
-  task-generated code is accepted. It does not write to the host repository.
+  task-generated code is accepted. It requires the separately recorded
+  preview approval and does not write to the host repository.
 - The API performs migrations and application writes with the same database role.
   Split credentials and use least privilege before shared deployment.
 - Plan generation is synchronous. Provider failures return an error rather than

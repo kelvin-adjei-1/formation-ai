@@ -126,3 +126,58 @@ The authenticated launcher was not exercised end-to-end against an approved
 API run in this check. This fixed-fixture demonstration is not a security
 boundary for hostile or task-generated code. General execution, review,
 publication, and production readiness remain unimplemented.
+
+## Authenticated preview-runner integration verification: November 16, 2026
+
+- Built and started the current application in a separate Compose project with
+  its own disposable local PostgreSQL volume and the deterministic mock
+  provider. The existing local stack and Neon database were not changed.
+- `tests/e2e/test_runner_integration.py` passed end to end: sign-in, task and
+  mock plan creation, exact-plan approval, preview creation and retrieval, then
+  invocation of the PowerShell launcher and restricted Docker runner.
+- The worker applied the approved fixed preview to a temporary clone of the
+  pinned fixture and all three fixture tests passed.
+- `python tests/e2e/test_runner.py`: 5 validation tests passed, including
+  changed patch, missing final newline, changed baseline, and oversized input
+  rejection.
+
+Integration caught a byte-for-byte mismatch between the API preview's final
+newline and the runner allowlist; the runner now checks the exact API output.
+The workflow still executes only this fixed demonstration patch. Arbitrary
+generated code, durable execution records, review, and publication remain
+unimplemented.
+
+## Phase 2 approval-gate verification: November 16, 2026
+
+- Migration `006_execution_approval.sql` applied successfully to a fresh,
+  isolated PostgreSQL volume. The existing local and Neon databases were not
+  changed.
+- API and Angular builds passed. `tests/e2e/test_preview.py` passed with
+  approval concurrency, duplicate-decision, rejection, and hash/baseline
+  mismatch checks.
+- `tests/e2e/test_runner_integration.py` passed on an isolated mock stack:
+  plan approval alone was rejected by the launcher before it built or started
+  the worker; approving the exact preview then allowed only the fixed fixture
+  patch and its three tests to run.
+- `python tests/e2e/test_runner.py`: 5 validation tests passed.
+
+This adds an explicit artifact approval, not a durable job queue or a
+general-purpose worker. Task-generated code remains disabled; the existing
+local-password identity and Docker-based fixture runner remain demonstration
+only.
+
+## Phase 2 approval UI browser verification: November 16, 2026
+
+- Started a separate Compose project on the test ports with its own disposable
+  PostgreSQL volume and checked the authenticated UI at `127.0.0.1:14200`.
+- In the browser, created two plans, approved each plan, and created the fixed
+  fixture preview. Approving the first exact preview showed the approved
+  confirmation; rejecting the second showed the rejected state. No preview was
+  executed.
+- The configured OpenAI planner was used for both plans. Only generic task
+  descriptions about the public fixture were submitted; no credentials or
+  private repository content were included.
+- This was an interactive Playwright browser check, not a committed automated
+  browser test suite. The isolated test containers and database volume were
+  removed afterward; the existing local stack and Neon database were not
+  changed.
