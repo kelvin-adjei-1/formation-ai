@@ -28,11 +28,6 @@ $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $originalOutputEncoding = $OutputEncoding
 Push-Location $root
 try {
-    & docker build --tag formationai-runner:local --file services/runner/Dockerfile .
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not build the isolated runner image."
-    }
-
     $webSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $headers = @{ "X-FormationAI-Request" = "1" }
     $loginBody = @{ password = $password } | ConvertTo-Json -Compress
@@ -44,6 +39,15 @@ try {
     if ($preview.runId -ne $parsedRunId.ToString() -or $preview.source -ne "fixture-template") {
         throw "The API returned an unexpected preview."
     }
+    if ($preview.executionApproval -ne "Approved") {
+        throw "The exact preview has not been approved for execution."
+    }
+
+    & docker build --tag formationai-runner:local --file services/runner/Dockerfile .
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not build the isolated runner image."
+    }
+
     $previewJson = $preview | ConvertTo-Json -Depth 10 -Compress
 
     $OutputEncoding = New-Object System.Text.UTF8Encoding -ArgumentList $false

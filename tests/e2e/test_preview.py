@@ -61,10 +61,34 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
 assert statuses == [200, 200], statuses
 status, preview = request(path)
 assert status == 200 and preview["source"] == "fixture-template"
+assert preview["executionApproval"] is None
 assert preview["planVersion"] == decision["planVersion"] and preview["planHash"] == decision["artifactHash"]
 assert preview["baseCommit"] == decision["baseCommit"]
 assert hashlib.sha256(preview["diff"].encode()).hexdigest() == preview["diffHash"]
 assert request(path, decision)[0] == 200 and request(path)[1] == preview
+
+execution_decision = {
+    "artifactHash": preview["diffHash"],
+    "baseCommit": preview["baseCommit"],
+    "approved": True,
+}
+assert request(f"/api/runs/{run}/preview-approval", execution_decision, opener=anonymous)[0] == 401
+assert request(f"/api/runs/{run}/preview-approval", execution_decision, csrf=False)[0] == 403
+assert request(f"/api/runs/{run}/preview-approval", {
+    **execution_decision, "baseCommit": "0" * 40
+})[0] == 409
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    statuses = list(pool.map(
+        lambda _: request(f"/api/runs/{run}/preview-approval", execution_decision)[0],
+        range(2),
+    ))
+assert sorted(statuses) == [200, 409], statuses
+status, preview = request(path)
+assert status == 200 and preview["executionApproval"] == "Approved"
+assert request(f"/api/runs/{run}/preview-approval", execution_decision)[0] == 409
+assert request(f"/api/runs/{run}/preview-approval", {
+    **execution_decision, "artifactHash": "0" * 64
+})[0] == 409
 
 with tempfile.TemporaryDirectory() as temp:
     repo = Path(temp) / "fixture"
@@ -75,5 +99,16 @@ with tempfile.TemporaryDirectory() as temp:
 rejected, rejection = create(projects[0]["id"])
 assert request(f"/api/runs/{rejected}/plan-approval", {**rejection, "approved": False})[0] == 200
 assert request(f"/api/runs/{rejected}/preview", rejection)[0] == 409
-print("PASS: preview authorization, approval binding, concurrency, integrity, idempotency, and patch applicability.")
+execution_rejected, rejected_decision = create(projects[0]["id"])
+assert request(f"/api/runs/{execution_rejected}/plan-approval", {**rejected_decision, "approved": True})[0] == 200
+assert request(f"/api/runs/{execution_rejected}/preview", rejected_decision)[0] == 200
+status, rejected_preview = request(f"/api/runs/{execution_rejected}/preview")
+assert status == 200 and rejected_preview["executionApproval"] is None
+assert request(f"/api/runs/{execution_rejected}/preview-approval", {
+    "artifactHash": rejected_preview["diffHash"],
+    "baseCommit": rejected_preview["baseCommit"],
+    "approved": False,
+})[0] == 200
+assert request(f"/api/runs/{execution_rejected}/preview")[1]["executionApproval"] == "Rejected"
+print("PASS: preview authorization, separate execution approval, concurrency, integrity, and patch applicability.")
 print("Preview run ID:", run)
