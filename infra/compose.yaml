@@ -20,6 +20,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       LOCAL_LOGIN_PASSWORD: ${LOCAL_LOGIN_PASSWORD:?Set LOCAL_LOGIN_PASSWORD in your phase 2 environment file}
       INTERNAL_PLANNER_TOKEN: ${INTERNAL_PLANNER_TOKEN:?Set INTERNAL_PLANNER_TOKEN in your phase 2 environment file}
+      JOB_WORKER_TOKEN: ${JOB_WORKER_TOKEN:-}
       PLANNER_URL: http://orchestrator:8000
     ports: ["127.0.0.1:5080:8080"]
     depends_on:

@@ -9,6 +9,7 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
 builder.Services.AddExceptionHandler<SafeExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(75) });
+builder.Services.AddHostedService<ExecutionJobMaintenanceService>();
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseRateLimiter();
@@ -112,6 +113,7 @@ app.MapGet("/api/runs/{id:guid}", async (Guid id, CancellationToken ct) => {
 }).RequireAuthorization();
 app.MapPlanning();
 app.MapChangePreviews();
+app.MapExecutionJobs();
 app.Run();
 record CreateTask(Guid ProjectId, string? Description);
 sealed class SafeExceptionHandler(ILogger<SafeExceptionHandler> logger) : Microsoft.AspNetCore.Diagnostics.IExceptionHandler

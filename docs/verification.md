@@ -181,3 +181,21 @@ only.
   browser test suite. The isolated test containers and database volume were
   removed afterward; the existing local stack and Neon database were not
   changed.
+
+## Phase 2 durable control-plane verification: November 17, 2026
+
+- `dotnet build services/api/FormationAI.Api.csproj --no-restore`: passed with
+  zero warnings and errors.
+- `tests/e2e/test_jobs.py` passed against a fresh disposable local PostgreSQL
+  cluster and a local deterministic planner mock. Coverage includes
+  idempotency, malformed and changed artifact identity, unsupported operations,
+  concurrent claims and completion replay, output limits, cancellation races,
+  and autonomous lease expiry through read-only status polling.
+- `git diff --check` and Python syntax validation passed. The test services and
+  disposable database were stopped and removed; the existing Neon database was
+  not used.
+
+This validates the durable control plane, not an isolated worker. A Linux/KVM
+host was unavailable for this check, so workspace teardown, worker restart,
+credential/network isolation, and generated-code execution remain unverified
+and disabled.
