@@ -22,11 +22,32 @@ expiry, and retention cleanup. A periodic lease sweep now expires abandoned
 jobs independently of status reads, which remain read-only. Worker isolation,
 workspace teardown, credential-safe output handling, worker restart/recovery,
 and remaining release gates are outstanding; generated-code execution remains
-disabled. The target boundary is Linux/KVM with QEMU/KVM; the host will be
-provisioned later, so implementation and deployment validation are still
-blocked. See the
+disabled. The target boundary is Linux/KVM with QEMU/KVM. A trusted minimal
+guest has booted with KVM and no network device on the Google Cloud development
+host. An experimental single-job worker now claims and validates only the
+exact fixed fixture, supervises a trusted KVM guest, and reports a bounded
+result after staged-image cleanup. It has passed a mock-API integration on
+the KVM host, not a real API or deployment isolation test. Worker recovery,
+deployment validation, and a secure boundary for untrusted code remain
+outstanding. See the
 [API and execution-job contract](../.github/modernize/assessment/engines/facts/api-service-contracts.md)
 and the [Phase 3 preparation checklist](phase-3-checklist.md).
+
+The fixed-preview runner now drains command output with a bounded in-memory
+tail and a 12 KiB UTF-8 summary. The isolated worker still needs its own
+output, process-lifecycle, and credential-safety validation.
+
+The API also verifies the stored patch bytes and 64 KiB limit before preview
+retrieval, approval, job creation, and claim. Tampered or oversized queued
+artifacts fail closed without issuing a worker lease.
+
+The selected worker direction is a pinned minimal Debian-based guest and a
+workstation-initiated IAP SSH reverse tunnel to the loopback control plane.
+Neither is deployed yet. The pinned AMD64 Debian-based fixed-fixture guest
+runs only an embedded, exact transformation and its fixed tests; it does not
+apply arbitrary patches. An image staging helper verifies operator SHA-256 pins
+and creates temporary copies. Trusted kernel/image provenance, same-account
+isolation, and crash recovery remain outstanding.
 
 ## Define trust boundaries and policy
 
@@ -104,7 +125,8 @@ and the [Phase 3 preparation checklist](phase-3-checklist.md).
   lease expiry on a disposable database.
 - [x] Test that malformed artifact identity and changed artifact/base commit
   are rejected before creating a job.
-- [ ] Test stale approval and cross-owner access.
+- [x] Test stale approval and cross-owner access using simulated foreign-owned
+  records; actual multi-user authentication is not implemented.
 - [x] Test rejection of unsupported operations and oversized worker output.
 - [ ] Test worker path/command policy, path traversal, oversized artifacts,
   timeouts, and resource-limit exhaustion.

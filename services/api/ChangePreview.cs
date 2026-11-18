@@ -7,6 +7,7 @@ sealed record PreviewApprovalRequest(string? ArtifactHash, string? BaseCommit, b
 
 static class ChangePreview
 {
+    internal const int MaxPatchBytes = 64 * 1024;
     private const string FixtureCommit = "f580fac0b410b9e143ad17afefcb4731a9b7e667";
     private static readonly Guid FixtureProject = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private const string DiffTemplate = """
@@ -34,13 +35,18 @@ static class ChangePreview
     private static readonly string Diff = DiffTemplate.Replace("\r\n", "\n");
     private static readonly string DiffHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Diff)));
 
+    internal static bool IsValidArtifact(string? diff, string hash) =>
+        diff is not null && Encoding.UTF8.GetByteCount(diff) <= MaxPatchBytes &&
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(diff))) == hash;
+
     public static void MapChangePreviews(this WebApplication app)
     {
         app.MapGet("/api/runs/{id:guid}/preview", async (Guid id, NpgsqlDataSource db, CancellationToken ct) =>
         {
             await using var command = db.CreateCommand(
                 """
-                SELECT c.plan_version,c.plan_hash,c.base_commit,c.diff,c.diff_hash,c.created_at,
+                SELECT c.plan_version,c.plan_hash,c.base_commit,
+                  CASE WHEN octet_length(c.diff) <= $3 THEN c.diff END,c.diff_hash,c.created_at,
                   (SELECT CASE WHEN a.approved THEN 'Approved' ELSE 'Rejected' END
                    FROM approvals a WHERE a.run_id=c.run_id AND a.gate='Execution'
                      AND a.actor_id=$2 AND a.artifact_hash=c.diff_hash
@@ -60,11 +66,15 @@ static class ChangePreview
                 """);
             command.Parameters.AddWithValue(id);
             command.Parameters.AddWithValue(LocalAuthentication.OwnerId);
+            command.Parameters.AddWithValue(MaxPatchBytes);
             await using var reader = await command.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return Results.NotFound(new { message = "No preview exists for this run." });
+            var diff = reader.IsDBNull(3) ? null : reader.GetString(3);
+            if (!IsValidArtifact(diff, reader.GetString(4)))
+                return Results.Conflict(new { message = "The stored preview is invalid. Create a new plan." });
             string? executionApproval = reader.IsDBNull(6) ? null : reader.GetString(6);
             return Results.Ok(new { runId = id, planVersion = reader.GetInt32(0), planHash = reader.GetString(1),
-                baseCommit = reader.GetString(2), diff = reader.GetString(3), diffHash = reader.GetString(4),
+                baseCommit = reader.GetString(2), diff, diffHash = reader.GetString(4),
                 createdAt = reader.GetDateTime(5), source = "fixture-template", executionApproval });
         }).RequireAuthorization();
 
@@ -89,17 +99,19 @@ static class ChangePreview
                          AND a.actor_id=$2 AND a.plan_version=c.plan_version
                          AND a.artifact_hash=c.plan_hash AND a.base_commit=c.base_commit),
                        EXISTS (SELECT 1 FROM approvals a WHERE a.run_id=r.id
-                         AND a.gate='Execution' AND a.artifact_hash=c.diff_hash)
+                         AND a.gate='Execution' AND a.artifact_hash=c.diff_hash),
+                       CASE WHEN octet_length(c.diff) <= $3 THEN c.diff END
                 FROM runs r JOIN tasks t ON t.id=r.task_id
                 JOIN projects project ON project.id=t.project_id
                 JOIN change_previews c ON c.run_id=r.id
                 LEFT JOIN LATERAL (SELECT version,artifact_hash,base_commit FROM plan_versions
                   WHERE run_id=r.id ORDER BY version DESC LIMIT 1) p ON true
                 WHERE r.id=$1 AND t.owner_id=$2
-                FOR UPDATE OF r FOR SHARE OF project
+                FOR UPDATE OF r FOR SHARE OF project,c,t
                 """, connection, transaction);
             select.Parameters.AddWithValue(id);
             select.Parameters.AddWithValue(LocalAuthentication.OwnerId);
+            select.Parameters.AddWithValue(MaxPatchBytes);
             await using var reader = await select.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct)) return Results.NotFound(new { message = "Preview not found." });
             var status = reader.GetString(0);
@@ -116,11 +128,13 @@ static class ChangePreview
                 reader.GetString(10) == previewCommit;
             var hasPlanApproval = reader.GetBoolean(11);
             var hasExecutionDecision = reader.GetBoolean(12);
+            var previewDiff = reader.IsDBNull(13) ? null : reader.GetString(13);
             await reader.DisposeAsync();
 
             if (status != "PlanApproved" || runCommit != projectCommit ||
                 previewCommit != runCommit || input.BaseCommit != previewCommit ||
-                input.ArtifactHash != previewHash || !hasCurrentPlan || !hasPlanApproval)
+                input.ArtifactHash != previewHash || !IsValidArtifact(previewDiff, previewHash) ||
+                !hasCurrentPlan || !hasPlanApproval)
                 return Results.Conflict(new { message = "The preview, project baseline, or plan approval changed. Refresh before deciding." });
             if (hasExecutionDecision)
                 return Results.Conflict(new { message = "A decision for this exact preview has already been recorded." });

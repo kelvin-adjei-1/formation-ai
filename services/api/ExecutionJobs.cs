@@ -73,7 +73,8 @@ static class ExecutionJobs
             SELECT r.status,r.base_commit,t.project_id,project.base_commit,
                    c.plan_version,c.plan_hash,c.base_commit,c.diff_hash,
                    p.version,p.artifact_hash,p.base_commit,
-                   a.id,a.approved,a.actor_id,a.project_id,a.plan_version,a.base_commit
+                   a.id,a.approved,a.actor_id,a.project_id,a.plan_version,a.base_commit,
+                   CASE WHEN octet_length(c.diff) <= $3 THEN c.diff END
             FROM runs r
             JOIN tasks t ON t.id=r.task_id
             JOIN projects project ON project.id=t.project_id
@@ -86,10 +87,11 @@ static class ExecutionJobs
               AND a.artifact_hash=c.diff_hash AND a.project_id=t.project_id
               AND a.plan_version=c.plan_version AND a.base_commit=c.base_commit
             WHERE r.id=$1 AND t.owner_id=$2
-            FOR UPDATE OF r FOR SHARE OF project
+            FOR UPDATE OF r FOR SHARE OF project,c,t
             """, connection, transaction);
         verify.Parameters.AddWithValue(id);
         verify.Parameters.AddWithValue(LocalAuthentication.OwnerId);
+        verify.Parameters.AddWithValue(ChangePreview.MaxPatchBytes);
         await using var reader = await verify.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct))
             return Results.NotFound(new { message = "Run or preview not found." });
@@ -112,7 +114,26 @@ static class ExecutionJobs
             !reader.IsDBNull(14) && reader.GetGuid(14) == projectId &&
             !reader.IsDBNull(15) && reader.GetInt32(15) == previewPlanVersion &&
             !reader.IsDBNull(16) && reader.GetString(16) == previewCommit;
+        var previewDiff = reader.IsDBNull(17) ? null : reader.GetString(17);
         await reader.DisposeAsync();
+
+        if (approvalMatches)
+        {
+            await using var approval = new NpgsqlCommand(
+                """
+                SELECT 1 FROM approvals WHERE id=$1 AND run_id=$2 AND gate='Execution'
+                  AND approved AND actor_id=$3 AND project_id=$4 AND plan_version=$5
+                  AND artifact_hash=$6 AND base_commit=$7 FOR SHARE
+                """, connection, transaction);
+            approval.Parameters.AddWithValue(approvalId);
+            approval.Parameters.AddWithValue(id);
+            approval.Parameters.AddWithValue(LocalAuthentication.OwnerId);
+            approval.Parameters.AddWithValue(projectId);
+            approval.Parameters.AddWithValue(previewPlanVersion);
+            approval.Parameters.AddWithValue(previewHash);
+            approval.Parameters.AddWithValue(previewCommit);
+            approvalMatches = await approval.ExecuteScalarAsync(ct) is not null;
+        }
 
         var current = runStatus == "PlanApproved" &&
             runCommit == projectCommit && previewCommit == runCommit &&
@@ -121,7 +142,8 @@ static class ExecutionJobs
             input.PlanVersion == previewPlanVersion &&
             input.PlanHash == previewPlanHash &&
             input.ArtifactHash == previewHash &&
-            input.BaseCommit == previewCommit && approvalMatches;
+            input.BaseCommit == previewCommit && approvalMatches &&
+            ChangePreview.IsValidArtifact(previewDiff, previewHash);
         if (!current)
             return Results.Conflict(new { message = "A current, explicitly approved preview is required to create a job." });
 
@@ -301,11 +323,12 @@ static class ExecutionJobs
             """
             SELECT j.run_id,j.project_id,j.owner_id,j.execution_approval_id,
                    j.plan_version,j.plan_hash,j.artifact_hash,j.base_commit,j.operation,
-                   j.policy_version,j.deadline_at,j.deadline_at>now(),c.diff,r.status,r.base_commit,
+                   j.policy_version,j.deadline_at,j.deadline_at>now(),
+                   CASE WHEN octet_length(c.diff) <= $2 THEN c.diff END,r.status,r.base_commit,
                    t.project_id,project.base_commit,p.version,p.artifact_hash,p.base_commit,
                    c.plan_version,c.plan_hash,c.base_commit,c.diff_hash,
                    a.run_id,a.gate,a.approved,a.actor_id,a.project_id,a.plan_version,
-                   a.artifact_hash,a.base_commit
+                   a.artifact_hash,a.base_commit,t.owner_id
             FROM execution_jobs j
             JOIN change_previews c ON c.run_id=j.run_id
             JOIN runs r ON r.id=j.run_id
@@ -317,9 +340,10 @@ static class ExecutionJobs
             ) p ON true
             JOIN approvals a ON a.id=j.execution_approval_id
             WHERE j.id=$1
-            FOR SHARE OF r,project,c
+            FOR SHARE OF r,project,c,t,a
             """, connection, transaction);
         details.Parameters.AddWithValue(jobId);
+        details.Parameters.AddWithValue(ChangePreview.MaxPatchBytes);
         await using var reader = await details.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct))
             return Results.Problem(statusCode: 500, title: "The queued job has no immutable preview.");
@@ -335,7 +359,7 @@ static class ExecutionJobs
         var policyVersion = reader.GetInt32(9);
         var deadlineAt = reader.GetDateTime(10);
         var deadlineActive = reader.GetBoolean(11);
-        var patch = reader.GetString(12);
+        var patch = reader.IsDBNull(12) ? null : reader.GetString(12);
         var runStatus = reader.GetString(13);
         var runCommit = reader.GetString(14);
         var taskProjectId = reader.GetGuid(15);
@@ -355,8 +379,10 @@ static class ExecutionJobs
         var approvalPlanVersion = reader.IsDBNull(29) ? 0 : reader.GetInt32(29);
         var approvalArtifactHash = reader.GetString(30);
         var approvalBaseCommit = reader.IsDBNull(31) ? "" : reader.GetString(31);
+        var taskOwner = reader.IsDBNull(32) ? null : reader.GetString(32);
         var authorized =
-            ownerId == LocalAuthentication.OwnerId &&
+            ownerId == LocalAuthentication.OwnerId && taskOwner == ownerId &&
+            operation == Operation && policyVersion == PolicyVersion &&
             approvalId != Guid.Empty &&
             runStatus == "PlanApproved" && runCommit == projectCommit &&
             taskProjectId == projectId && runCommit == baseCommit &&
@@ -367,7 +393,8 @@ static class ExecutionJobs
             approvalGate == "Execution" && approvalApproved &&
             approvalActorId == ownerId && approvalProjectId == projectId &&
             approvalPlanVersion == planVersion && approvalArtifactHash == artifactHash &&
-            approvalBaseCommit == baseCommit;
+            approvalBaseCommit == baseCommit &&
+            ChangePreview.IsValidArtifact(patch, artifactHash);
         await reader.DisposeAsync();
 
         if (!authorized || !deadlineActive)

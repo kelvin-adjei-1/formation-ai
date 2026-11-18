@@ -1,9 +1,8 @@
 # API & Service Communication Contracts
 
-The current application exposes a synchronous planning and approval API with
-health endpoints and a private planner endpoint. No durable execution-job API
-or deployed worker service exists yet; its proposed contract is separated
-below from the implemented API.
+The current application exposes planning, approval, and durable execution-job
+APIs, with health endpoints and a private planner endpoint. No isolated worker
+service is deployed; its remaining contract is described below.
 
 ## Service Catalog
 
@@ -44,8 +43,8 @@ otherwise noted. State-changing `/api` requests also require
 | Orchestrator | POST | `/internal/plan` | `PlanRequest` JSON and `X-Internal-Token` | `200` `PlanContent`; `401` unauthorized; `422` invalid request; `502` provider failure |
 
 The orchestrator's internal endpoint is not exposed through the browser UI.
-There are no job claim, status, cancellation, heartbeat, or completion
-endpoints in the current API.
+The API also implements owner-scoped job creation, status and cancellation,
+and authenticated internal worker claim, heartbeat and completion endpoints.
 
 ## Management & Observability Endpoints
 
@@ -161,11 +160,11 @@ sequenceDiagram
     Note over Browser,API: The operator launcher is separate; the API does not dispatch the current runner.
 ```
 
-## Proposed Phase 2 Execution Job Contract
+## Phase 2 Execution Job Contract
 
-> **Design only.** These routes and states are not implemented. Generated-code
-> execution remains disabled, and the fixed-preview operator launcher remains
-> separate.
+> The durable job routes and lifecycle are implemented; the isolated worker
+> boundary remains a design. Generated-code execution remains disabled, and
+> the fixed-preview operator launcher remains separate.
 
 ### Trust boundaries and immutable job identity
 
@@ -177,6 +176,9 @@ sequenceDiagram
   current base commit, current immutable artifact hash, plan identity, and
   explicit execution approval. The worker must repeat artifact-hash and
   base-commit verification when it claims the job.
+- The API verifies the actual UTF-8 patch against its hash and the 64 KiB limit
+  when reading or approving a preview, creating a job, and claiming it. It
+  rejects mismatches rather than sending an altered patch to a worker.
 - A job is bound to an immutable tuple: job ID, owner, project, run, artifact
   hash, base commit, plan version/hash, execution-approval identity, operation
   enum, and policy version. The worker receives this envelope and the exact
@@ -207,10 +209,10 @@ Use the existing demonstration limits as initial ceilings to validate in the
 actual worker environment: one CPU, 256 MiB memory, 64 processes, a 64 MiB
 temporary filesystem, no network, and a 45-second test-command timeout.
 Enforce an overall wall-clock deadline and actively bound captured output;
-persist at most 12 KiB of combined stdout/stderr summary. The existing runner
-truncates retained output but captures subprocess output before truncation, so
-that behavior alone does not satisfy the future active-output limit. Any
-policy expansion requires a new policy version and tests.
+persist at most 12 KiB of combined stdout/stderr summary. The fixed-preview
+runner now actively bounds captured output, but the future worker must
+independently enforce and validate this limit. Any policy expansion requires a
+new policy version and tests.
 
 ### Client and worker operations
 

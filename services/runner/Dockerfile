@@ -6,7 +6,7 @@ RUN apt-get update \
     && useradd --uid 10001 --create-home --shell /usr/sbin/nologin runner
 
 WORKDIR /opt/runner
-COPY services/runner/runner.py services/runner/preview.patch ./
+COPY services/runner/runner.py services/runner/fixture_policy.py services/runner/preview.patch ./
 COPY tests/fixtures/sample-api.bundle /opt/fixture/sample-api.bundle
 
 USER 10001:10001

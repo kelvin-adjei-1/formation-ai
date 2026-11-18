@@ -199,3 +199,162 @@ This validates the durable control plane, not an isolated worker. A Linux/KVM
 host was unavailable for this check, so workspace teardown, worker restart,
 credential/network isolation, and generated-code execution remain unverified
 and disabled.
+
+## Nested KVM host check: November 18, 2026
+
+The Google Cloud development VM reported nested virtualization enabled on an
+Intel `c4-standard-2`. `scripts/check-kvm-host.sh` booted a minimal trusted
+BusyBox guest with KVM, no virtual network device, and no guest disk, verified
+its serial marker, and observed a clean shutdown. A missing dependency was
+also rejected. Temporary guest files were removed after the check.
+
+To repeat the check on a Linux host with QEMU, `cpio`, a statically linked
+BusyBox, and passwordless sudo:
+
+```sh
+sh scripts/check-kvm-host.sh
+```
+
+The check uses sudo for QEMU and the host kernel, runs only its own trusted
+guest, and is not an execution worker or an isolation/security review. It does
+not validate workspace cleanup, worker recovery, credential isolation, or
+execution of generated code.
+
+## Fixture artifact preflight
+
+The shared fixture policy was checked with `python tests/e2e/test_runner.py`,
+including exact-patch acceptance and rejection of altered content, a
+rehashed traversal patch, incorrect base or hash, unsupported operation or
+policy version, malformed input, and the 64 KiB UTF-8 limit. The validated
+fixed patch was also applied to a temporary clone of the bundled fixture and
+its three tests passed locally. The Docker image was not rebuilt because the
+local Docker engine was unavailable.
+
+This preflight does not authenticate a claim, check its lease, bound the raw
+HTTP response, start a guest, or dispatch jobs. It does not enable
+task-generated execution.
+
+## Job authorization regression: November 18, 2026
+
+`tests/e2e/test_job_authorization.py` passed against a disposable loopback
+PostgreSQL database, API, and local mock planner. It invalidated an execution
+approval after queueing and verified that a fresh submission was rejected and
+the queued job failed at claim time. It also checked that a simulated
+foreign-owned job could not be read or cancelled, and that a fresh job could
+not be created for a foreign-owned run.
+
+This test mutates its database and must be run only against a fresh disposable
+test stack, never the existing local or Neon database. Set `API_URL`,
+`LOCAL_LOGIN_PASSWORD`, and `JOB_WORKER_TOKEN` for that stack, and set
+`FORMATIONAI_TEST_DATABASE` to its `formationai_e2e_` plus 12 lowercase hex
+database name and `FORMATIONAI_TEST_DATABASE_PORT` to its local PostgreSQL
+port. Set `FORMATIONAI_TEST_PSQL` if `psql` is not on PATH. The test checks a
+random database marker through the API before creating jobs.
+
+The application still has only one local identity; simulated foreign-owned
+records do not establish multi-user authentication or production authorization.
+
+## Patch identity at the worker handoff
+
+The API build, preview suite, and job lifecycle suite passed against fresh
+disposable local PostgreSQL databases and a mock planner. The job
+authorization regression also passed after deliberately changing stored patch
+bytes before retrieval, approval, job creation, and claim. Mismatches and an
+oversized UTF-8 patch were rejected; queued invalid jobs failed without a
+lease. An exactly 64 KiB patch passed the size check. A changed task owner also
+prevented a queued job from being claimed.
+
+These checks do not protect against a database administrator rewriting the
+patch and all associated identities and approvals, and they do not validate
+an isolated worker.
+
+## Fixed-preview output capture
+
+`tests/e2e/test_runner.py` verifies active memory bounds while a command emits
+32 MiB, the 12 KiB UTF-8 summary limit with invalid bytes, input delivery,
+failure reporting, and timeout behavior. The fixed patch was also applied to
+a temporary fixture clone and its three tests passed locally. This does not
+validate output handling, descendant cleanup, or secret redaction for the
+unimplemented isolated worker.
+
+## Fixed-preview Docker recheck
+
+The updated fixed-preview image was rebuilt under a temporary tag and run in
+a restricted disposable container. The fixed patch applied and all three
+fixture tests passed; the temporary image tag was removed. This validates only
+the fixed demonstration, not a hostile-code boundary.
+
+## Trusted QEMU probe foundation
+
+`tests/e2e/test_qemu_probe.py` exercises process lifecycle behavior with a
+fake QEMU executable in a non-root Linux container, including bounded output,
+timeout, cancellation, process-group termination, sanitized environment, and
+network-disabled arguments. Docker was a test environment, not the isolation
+boundary. No real QEMU or guest was used in those tests.
+
+On November 18, 2026, `scripts/check-qemu-probe.sh` also passed on the Google
+Cloud nested-KVM development VM: the probe booted and shut down a trusted
+BusyBox guest, then terminated running trusted guests on timeout and
+cancellation. QEMU ran as the non-root OS Login user with temporary KVM group
+access supplied by `sudo setpriv`; no permanent group membership was changed.
+The host kernel was copied using non-interactive sudo because it was not
+readable by that user. The guest had no configured NIC or disk. Temporary
+guest files, IAP tunnel, and expiring SSH key were removed.
+
+The repeatable probe check was extended and rerun on the same host. The trusted
+guest observed only loopback, no PCI network-class device, and no attached
+block device. As a negative control, an emulated PCI NIC attached only to an
+isolated QEMU hub was detected and rejected by the guest. The boot, timeout,
+and cancellation checks passed again. Temporary guest files, the IAP tunnel,
+and the expiring SSH key were removed.
+
+This is not a worker isolation or credential-denial test. The probe does not
+claim jobs and does not establish security or generated-code execution
+readiness.
+
+## Guest image staging foundation
+
+`tests/e2e/test_guest_images.py` passed in a non-root Linux container. It
+checked pinned image hashes, bounded file sizes, source changes after staging,
+symlink and FIFO rejection, and temporary-file cleanup on failure. The probe
+tests also exercised staged images with a fake QEMU process. These tests do
+not validate a Debian guest build, image provenance, same-account tampering,
+crash cleanup, or a worker deployment.
+
+## Debian-based diagnostic guest
+
+On November 18, 2026, the AMD64 image pinned in the diagnostic Dockerfile was
+exported and packaged on the KVM development VM. Two archive builds from the
+same export on that host were byte-identical. The packaged initramfs and
+running host kernel were staged through the SHA-256 helper; the non-root QEMU
+probe booted the guest with 256 MiB and observed its Python readiness marker
+and shutdown. The pins for this check were calculated from those local files,
+not independently authenticated. Two focused builder tests passed on the host,
+including repeatability and refusal to overwrite an existing output.
+
+An initial full filesystem failed to unpack within 256 MiB; the builder now
+selects the diagnostic runtime instead. The image is a trusted boot-only
+diagnostic with a root init process, not an isolated job worker. It has not
+been security-reviewed or checked for dependency vulnerabilities. The job
+guest, kernel provenance, private authenticated tunnel, and security gates
+remain outstanding. Temporary host files, SSH credentials, IAP tunnel, and
+the diagnostic image tag were removed.
+
+## Experimental fixed-fixture worker
+
+- Nine supervisor tests passed in a non-root Linux container, covering
+  pre-claim host and image failures, artifact rejection, heartbeat failure,
+  cancellation, cleanup-before-completion, and a loopback mock API.
+- On the Google Cloud KVM development VM, the worker claimed a job from a
+  disposable local mock API, booted the fixed-fixture guest, ran the fixed
+  tests, and reported success. A separately repackaged image with a modified
+  fixture was rejected by the guest and reported failure. QEMU ran as a
+  non-root user with temporary KVM group access; image pins were calculated
+  locally, not independently authenticated.
+- Image staging, QEMU probe, and runner regressions passed: 4, 7, and 14 tests
+  respectively. The initramfs builder's 2 tests passed on the KVM host.
+
+This is not real-API or IAP reverse-tunnel integration, a security review, or
+an isolation test for hostile code. Recovery after abrupt failure, host-level
+resource containment, image provenance, and credential/network denial remain
+unverified. Arbitrary generated-code execution remains disabled.
