@@ -41,6 +41,11 @@ validated before a plan is saved; errors do not fall back to a mock plan.
   The local runner is limited to the exact fixed fixture preview and tests; no
   task-generated code is accepted. It requires the separately recorded
   preview approval and does not write to the host repository.
+- A durable execution-job control plane records jobs bound to approved
+  artifacts, enforces idempotency and leased state transitions, and retains
+  bounded results and append-only audit events. It does not execute jobs:
+  there is no isolated generated-code worker, and task-generated execution
+  remains disabled.
 - The API performs migrations and application writes with the same database role.
   Split credentials and use least privilege before shared deployment.
 - Plan generation is synchronous. Provider failures return an error rather than
@@ -49,8 +54,10 @@ validated before a plan is saved; errors do not fall back to a mock plan.
   as execution permissions without independent policy checks.
 
 Before generalizing execution beyond the fixed fixture demonstration, implement
-a dedicated isolated worker, authoritative approval enforcement, strict path and
-command policies, stronger resource/network limits, durable jobs, cancellation,
-and security testing. Before publication, bind
-approval to the final artifact and target and enforce idempotency with narrowly
-scoped credentials. Docker alone is not a sufficient boundary for hostile code.
+and validate a dedicated isolated worker, strict path and command policies,
+stronger resource/network limits, workspace teardown, and security testing.
+The existing job control plane and worker boundary contract are described in
+the [Phase 2 API and execution-job contract](../.github/modernize/assessment/engines/facts/api-service-contracts.md);
+the isolated worker is not implemented. Before publication, bind approval to
+the final artifact and target and enforce idempotency with narrowly scoped
+credentials. Docker alone is not a sufficient boundary for hostile code.

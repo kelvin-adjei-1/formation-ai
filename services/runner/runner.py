@@ -1,14 +1,15 @@
-import hashlib
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
 
-FIXTURE_COMMIT = "f580fac0b410b9e143ad17afefcb4731a9b7e667"
+from fixture_policy import FIXTURE_COMMIT, PATCH_FILE, InvalidArtifact, validate_fixture_artifact
+
 FIXTURE_BUNDLE = Path("/opt/fixture/sample-api.bundle")
-PATCH_FILE = Path(__file__).with_name("preview.patch")
 MAX_INPUT_BYTES = 64 * 1024
 MAX_OUTPUT_BYTES = 12 * 1024
 
@@ -28,15 +29,14 @@ def load_preview(stream):
     if not isinstance(preview, dict):
         raise InvalidPreview("Preview input must be an object.")
 
-    patch = PATCH_FILE.read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n") + b"\n"
-    patch_hash = hashlib.sha256(patch).hexdigest()
-    if (
-        preview.get("source") != "fixture-template"
-        or preview.get("baseCommit") != FIXTURE_COMMIT
-        or preview.get("diff") != patch.decode("utf-8")
-        or preview.get("diffHash") != patch_hash
-    ):
+    if preview.get("source") != "fixture-template":
         raise InvalidPreview("Only the exact pinned fixture preview can be run.")
+    try:
+        patch = validate_fixture_artifact(
+            preview.get("baseCommit"), preview.get("diffHash"), preview.get("diff")
+        )
+    except InvalidArtifact as error:
+        raise InvalidPreview("Only the exact pinned fixture preview can be run.") from error
     if (
         isinstance(preview.get("planVersion"), bool)
         or not isinstance(preview.get("planVersion"), int)
@@ -54,23 +54,57 @@ def load_preview(stream):
 
 
 def run_command(arguments, cwd=None, input_bytes=None, timeout=30):
-    try:
-        result = subprocess.run(
-            arguments,
-            cwd=cwd,
-            input=input_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=timeout,
-            check=False,
+    with ExitStack() as stack:
+        stdin = subprocess.DEVNULL
+        if input_bytes is not None:
+            input_file = stack.enter_context(tempfile.TemporaryFile())
+            input_file.write(input_bytes)
+            input_file.seek(0)
+            stdin = input_file
+        process = subprocess.Popen(
+            arguments, cwd=cwd, stdin=stdin, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, bufsize=0,
         )
-    except subprocess.TimeoutExpired as error:
-        output = (error.stdout or b"")[-MAX_OUTPUT_BYTES:].decode("utf-8", errors="replace")
-        raise RuntimeError(f"Command timed out: {' '.join(arguments)}\n{output}") from error
-    output = result.stdout[-MAX_OUTPUT_BYTES:].decode("utf-8", errors="replace")
-    if result.returncode:
-        raise RuntimeError(f"Command failed ({result.returncode}): {' '.join(arguments)}\n{output}")
-    return output
+        assert process.stdout is not None
+        tail = bytearray()
+        read_errors = []
+
+        def capture():
+            try:
+                with process.stdout:
+                    while chunk := process.stdout.read(8192):
+                        tail.extend(chunk)
+                        if len(tail) > MAX_OUTPUT_BYTES:
+                            del tail[:-MAX_OUTPUT_BYTES]
+            except OSError as error:
+                read_errors.append(error)
+
+        reader = threading.Thread(target=capture, daemon=True)
+        try:
+            reader.start()
+            timed_out = False
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            if reader.ident is not None:
+                reader.join(timeout=2)
+
+        if reader.is_alive():
+            raise RuntimeError("Command output did not close after the process exited.")
+        if read_errors:
+            raise RuntimeError("Failed to capture command output.") from read_errors[0]
+        text = bytes(tail).decode("utf-8", errors="replace")
+        output = text.encode("utf-8")[-MAX_OUTPUT_BYTES:].decode("utf-8", errors="ignore")
+        if timed_out:
+            raise RuntimeError(f"Command timed out: {' '.join(arguments)}\n{output}")
+        if process.returncode:
+            raise RuntimeError(f"Command failed ({process.returncode}): {' '.join(arguments)}\n{output}")
+        return output
 
 
 def run_preview(patch):
