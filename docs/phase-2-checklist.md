@@ -15,38 +15,78 @@ Generated-code execution stays disabled until every security gate below passes.
 
 The first approval-bound execution gate is implemented for the fixed preview:
 it is separate from plan approval and enforced by the API, UI, and operator
-launcher. Durable jobs, generated-code execution, and the dedicated worker
-boundary remain unimplemented.
+launcher. The versioned job schema and initial control-plane lifecycle are
+implemented and covered by isolated PostgreSQL integration tests for API
+restart persistence, concurrent completion replay, cancellation races, lease
+expiry, and retention cleanup. A periodic lease sweep now expires abandoned
+jobs independently of status reads, which remain read-only. Worker isolation,
+workspace teardown, credential-safe output handling, worker restart/recovery,
+and remaining release gates are outstanding; generated-code execution remains
+disabled. The target boundary is Linux/KVM with QEMU/KVM. A trusted minimal
+guest has booted with KVM and no network device on the Google Cloud development
+host. An experimental single-job worker now claims and validates only the
+exact fixed fixture, supervises a trusted KVM guest, and reports a bounded
+result after staged-image cleanup. It has passed a mock-API integration on
+the KVM host, not a real API or deployment isolation test. Worker recovery,
+deployment validation, and a secure boundary for untrusted code remain
+outstanding. See the
+[API and execution-job contract](../.github/modernize/assessment/engines/facts/api-service-contracts.md)
+and the [Phase 3 preparation checklist](phase-3-checklist.md).
+
+The fixed-preview runner now drains command output with a bounded in-memory
+tail and a 12 KiB UTF-8 summary. The isolated worker still needs its own
+output, process-lifecycle, and credential-safety validation.
+
+The API also verifies the stored patch bytes and 64 KiB limit before preview
+retrieval, approval, job creation, and claim. Tampered or oversized queued
+artifacts fail closed without issuing a worker lease.
+
+The selected worker direction is a pinned minimal Debian-based guest and a
+workstation-initiated IAP SSH reverse tunnel to the loopback control plane.
+Neither is deployed yet. The pinned AMD64 Debian-based fixed-fixture guest
+runs only an embedded, exact transformation and its fixed tests; it does not
+apply arbitrary patches. An image staging helper verifies operator SHA-256 pins
+and creates temporary copies. Trusted kernel/image provenance, same-account
+isolation, and crash recovery remain outstanding.
 
 ## Define trust boundaries and policy
 
-- [ ] Document assets, trust boundaries, attacker-controlled inputs, and
+- [x] Document assets, trust boundaries, attacker-controlled inputs, and
   worker-to-control-plane communication.
 - [x] Separate plan approval from authorization to execute a specific immutable
   change artifact; require a fresh, explicit approval bound to the artifact,
   base commit, project, and approving actor.
-- [ ] Define typed job operations, allowed project and repository scope,
+- [x] Define typed job operations, allowed project and repository scope,
   permitted paths, test commands, output limits, timeouts, and resource quotas.
-- [ ] Default to no outbound network and no inherited credentials; document
+- [x] Default to no outbound network and no inherited credentials; document
   any future exception as an explicit policy change.
-- [ ] Define retention, cleanup, cancellation, retry, and audit requirements
-  before implementation.
+- [x] Confirm retention periods for result summaries and audit metadata before
+  implementation.
+- [x] Define cleanup, cancellation, retry, and audit-event requirements before
+  implementation.
 
 ## Durable job lifecycle
 
-- [ ] Add a versioned database migration for jobs, immutable artifact identity,
+- [x] Add a versioned database migration for jobs, immutable artifact identity,
   lifecycle timestamps, bounded result metadata, and audit events.
-- [ ] Define and enforce legal state transitions for queued, claimed/running,
-  succeeded, failed, and cancelled jobs.
-- [ ] Make job creation idempotent and bind it to the authorized owner,
+- [x] Define legal state transitions for queued, running, succeeded, failed,
+  and cancelled jobs, including fail-closed claim-time preflight rejection.
+- [x] Enforce those state transitions in the API and database.
+- [x] Make job creation idempotent and bind it to the authorized owner,
   project, artifact hash, and base commit.
-- [ ] Implement atomic worker claims with leases so restarts and competing
+- [x] Implement atomic worker claims with leases so restarts and competing
   workers cannot execute the same job concurrently.
-- [ ] Add bounded, owner-authorized job status and result retrieval.
-- [ ] Persist exit status and bounded stdout/stderr summaries without storing
-  credentials or treating logs as trusted instructions.
-- [ ] Support cancellation, lease expiry, cleanup, and a documented retry
-  policy; do not report success for interrupted or incomplete work.
+- [x] Add bounded, owner-authorized job status and result retrieval.
+- [x] Persist exit status and enforce bounds on stdout/stderr summaries.
+- [ ] Verify credential-safe output handling; do not treat logs as trusted
+  instructions.
+- [x] Support queued cancellation, running cancellation requests, and
+  worker-confirmed cancellation.
+- [x] Periodically fail jobs with expired leases; do not automatically requeue
+  work that may still be running.
+- [x] Document that automatic retries are disabled and require fresh approval.
+- [ ] Verify workspace cleanup after every exit path; do not report success for
+  interrupted or incomplete work.
 
 ## Isolated worker boundary
 
@@ -66,29 +106,36 @@ boundary remain unimplemented.
 
 ## Control plane and operator workflow
 
-- [ ] Add authenticated APIs to request a job, cancel it, and retrieve status
+- [x] Add authenticated APIs to request a job, cancel it, and retrieve status
   and results; authorize every operation against the owning user and project.
-- [ ] Re-check approval and immutable artifact identity when accepting a job
+- [x] Re-check approval and immutable artifact identity when accepting a job
   and when the worker claims it.
-- [ ] Keep job dispatch asynchronous so API requests do not block on builds or
+- [x] Keep job dispatch asynchronous so API requests do not block on builds or
   tests; surface pending, running, and terminal states clearly.
-- [ ] Record who approved, requested, claimed, cancelled, and completed each
+- [x] Record who approved, requested, claimed, cancelled, and completed each
   job, with timestamps and artifact identity.
-- [ ] Keep the current fixed-preview demonstration isolated from the new
+- [x] Keep the current fixed-preview demonstration isolated from the new
   generated-change workflow until the security gates pass.
 
 ## Validation and release gate
 
-- [ ] Test persistence and state recovery across API and worker restarts.
-- [ ] Test duplicate submissions, concurrent claims, stale approval, changed
-  artifact/base commit, cross-owner access, cancellation races, and lease
-  expiry.
-- [ ] Test policy rejection for unapproved paths/commands, path traversal,
-  oversized artifacts/output, timeouts, and resource-limit exhaustion.
+- [x] Test job persistence across an API restart.
+- [ ] Test worker restart/recovery and workspace teardown.
+- [x] Test duplicate submissions, concurrent claims, cancellation races, and
+  lease expiry on a disposable database.
+- [x] Test that malformed artifact identity and changed artifact/base commit
+  are rejected before creating a job.
+- [x] Test stale approval and cross-owner access using simulated foreign-owned
+  records; actual multi-user authentication is not implemented.
+- [x] Test rejection of unsupported operations and oversized worker output.
+- [ ] Test worker path/command policy, path traversal, oversized artifacts,
+  timeouts, and resource-limit exhaustion.
 - [ ] Verify worker isolation and network/credential denial in the actual
   deployment environment.
-- [ ] Run focused integration tests on a disposable database and worker; do
+- [x] Run focused control-plane integration tests on a disposable database; do
   not use the existing Neon database as a test target.
+- [ ] Run integration tests against the isolated worker; do not use the
+  existing Neon database as a test target.
 - [ ] Document unresolved risks and obtain an explicit security review before
   enabling generated-code execution for users.
 
