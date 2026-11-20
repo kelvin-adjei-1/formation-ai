@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import sys
 import threading
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
 from fixture_policy import InvalidArtifact, validate_claim_artifact
 from guest_images import stage_guest_images
 from qemu_probe import run_probe
+from worker_workspace import WorkerWorkspaceError, worker_workspace
 
 MAX_RESPONSE_BYTES = 128 * 1024
 HEARTBEAT_SECONDS = 5
@@ -29,6 +31,16 @@ class WorkerHttpError(WorkerError):
     def __init__(self, status):
         super().__init__(f"Worker API returned HTTP {status}.")
         self.status = status
+
+
+class WorkerShutdown(WorkerError):
+    def __init__(self, signal_number):
+        super().__init__(f"Worker received shutdown signal {signal_number}.")
+        self.exit_code = 128 + signal_number
+
+
+def _handle_shutdown(signal_number, _frame):
+    raise WorkerShutdown(signal_number)
 
 
 class WorkerApi:
@@ -141,6 +153,11 @@ def validate_execution_host():
 
 
 def run_one(api, kernel, kernel_hash, initramfs, initramfs_hash):
+    with worker_workspace() as workspace_root:
+        return _run_one(api, kernel, kernel_hash, initramfs, initramfs_hash, workspace_root)
+
+
+def _run_one(api, kernel, kernel_hash, initramfs, initramfs_hash, workspace_root):
     validate_execution_host()
     cancelled = threading.Event()
     finished = threading.Event()
@@ -148,7 +165,9 @@ def run_one(api, kernel, kernel_hash, initramfs, initramfs_hash):
     thread = None
     try:
         # Staging precedes the claim so invalid images cannot consume a job.
-        with stage_guest_images(kernel, kernel_hash, initramfs, initramfs_hash) as images:
+        with stage_guest_images(
+            kernel, kernel_hash, initramfs, initramfs_hash, workspace_root=workspace_root,
+        ) as images:
             claim = api.claim()
             if claim is None:
                 return "idle"
@@ -218,12 +237,21 @@ def main():
     parser.add_argument("--initramfs", type=Path, required=True)
     parser.add_argument("--initramfs-sha256", required=True)
     args = parser.parse_args()
+    previous_handlers = {}
     try:
+        for signal_number in (signal.SIGINT, signal.SIGTERM):
+            previous_handlers[signal_number] = signal.signal(signal_number, _handle_shutdown)
         api = WorkerApi(args.api_port, args.worker_id, os.environ.get("JOB_WORKER_TOKEN"))
         status = run_one(api, args.kernel, args.kernel_sha256, args.initramfs, args.initramfs_sha256)
-    except (WorkerError, ValueError, OSError) as error:
+    except WorkerShutdown as error:
+        print(f"Fixture worker stopped: {error}", file=sys.stderr)
+        return error.exit_code
+    except (WorkerError, WorkerWorkspaceError, ValueError, OSError) as error:
         print(f"Fixture worker failed: {error}", file=sys.stderr)
         return 1
+    finally:
+        for signal_number, handler in previous_handlers.items():
+            signal.signal(signal_number, handler)
     print(f"Fixture worker: {status}")
     return 0
 
