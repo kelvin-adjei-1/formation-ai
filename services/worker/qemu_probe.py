@@ -45,6 +45,12 @@ def run_probe(
         "-kernel", str(kernel), "-initrd", str(initramfs),
         "-append", "console=ttyS0 quiet panic=-1",
     ]
+    launcher = Path(__file__).with_name("parent_death_exec.py")
+    if not launcher.is_file():
+        raise RuntimeError("The QEMU parent-death launcher is unavailable.")
+    arguments = [
+        sys.executable, str(launcher), str(os.getpid()), *arguments,
+    ]
     process = subprocess.Popen(
         arguments, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, close_fds=True, start_new_session=True,

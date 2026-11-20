@@ -328,11 +328,19 @@ def main():
         status, expired = request(f"/api/jobs/{created_five['jobId']}")
     assert status == 200 and expired["status"] == "failed"
     assert expired["failureCode"] == "worker_lease_expired"
+    assert request(
+        f"/internal/jobs/{created_five['jobId']}/heartbeat",
+        method="POST",
+        headers=expired_worker,
+    )[0] == 409
     assert request(f"/internal/jobs/{created_five['jobId']}/complete", {
         "status": "succeeded", "exitCode": 0,
         "stdoutSummary": "late completion", "stderrSummary": "",
     }, headers=expired_worker)[0] == 409
-    print("PASS: idempotency, approval binding, atomic claims, output bounds, cancellation races, and lease expiry.")
+    restarted_worker = worker_headers(worker_id="worker-after-restart")
+    status, recovered_claim = request(claim_url, method="POST", headers=restarted_worker)
+    assert status == 204 and recovered_claim is None
+    print("PASS: job lifecycle, lease-expiry recovery without requeue, and stale-worker rejection.")
 
 
 if __name__ == "__main__":

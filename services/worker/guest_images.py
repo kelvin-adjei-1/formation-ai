@@ -13,6 +13,7 @@ from typing import Iterator
 
 MAX_KERNEL_BYTES = 128 * 1024 * 1024
 MAX_INITRAMFS_BYTES = 512 * 1024 * 1024
+STAGING_PREFIX = "formationai-guest-"
 
 
 @dataclass(frozen=True)
@@ -52,10 +53,14 @@ def _copy_verified(source: Path, destination: Path, digest: str, limit: int) -> 
 @contextmanager
 def stage_guest_images(
     kernel: Path, kernel_sha256: str, initramfs: Path, initramfs_sha256: str,
+    *, workspace_root: Path | None = None,
 ) -> Iterator[GuestImages]:
     if sys.platform != "linux":
         raise RuntimeError("Guest image staging requires Linux.")
-    with tempfile.TemporaryDirectory(prefix="formationai-guest-") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix=STAGING_PREFIX,
+        dir=None if workspace_root is None else str(workspace_root),
+    ) as directory:
         staged = GuestImages(Path(directory) / "kernel", Path(directory) / "initramfs")
         _copy_verified(kernel, staged.kernel, kernel_sha256, MAX_KERNEL_BYTES)
         _copy_verified(initramfs, staged.initramfs, initramfs_sha256, MAX_INITRAMFS_BYTES)

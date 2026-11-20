@@ -19,23 +19,43 @@ launcher. The versioned job schema and initial control-plane lifecycle are
 implemented and covered by isolated PostgreSQL integration tests for API
 restart persistence, concurrent completion replay, cancellation races, lease
 expiry, and retention cleanup. A periodic lease sweep now expires abandoned
-jobs independently of status reads, which remain read-only. Worker isolation,
-workspace teardown, credential-safe output handling, worker restart/recovery,
-and remaining release gates are outstanding; generated-code execution remains
-disabled. The target boundary is Linux/KVM with QEMU/KVM. A trusted minimal
+jobs independently of status reads, which remain read-only. The experimental
+worker now reaps private staging after a process restart and terminates QEMU
+when its supervisor is killed. A forced stop/restart of the Google Cloud
+development VM verified persistent-workspace recovery using a synthetic
+crash fixture, and a separate real-QEMU test verified recovery after its
+supervisor was killed. Physical host failure and deployed worker/API recovery
+remain outstanding; generated-code execution remains disabled. The target
+boundary is Linux/KVM with QEMU/KVM. A trusted minimal
 guest has booted with KVM and no network device on the Google Cloud development
 host. An experimental single-job worker now claims and validates only the
 exact fixed fixture, supervises a trusted KVM guest, and reports a bounded
 result after staged-image cleanup. It has passed a mock-API integration on
-the KVM host, not a real API or deployment isolation test. Worker recovery,
-deployment validation, and a secure boundary for untrusted code remain
-outstanding. See the
+the KVM host, not a real API or deployment isolation test. Deployment
+validation and a secure boundary for untrusted code remain outstanding. See the
 [API and execution-job contract](../.github/modernize/assessment/engines/facts/api-service-contracts.md)
 and the [Phase 3 preparation checklist](phase-3-checklist.md).
 
 The fixed-preview runner now drains command output with a bounded in-memory
-tail and a 12 KiB UTF-8 summary. The isolated worker still needs its own
-output, process-lifecycle, and credential-safety validation.
+tail and a 12 KiB UTF-8 summary. The experimental worker publishes only fixed
+result summaries, not guest serial output, and QEMU receives a minimal
+environment. Regression tests confirm secret-shaped and instruction-shaped
+guest output is not published or acted on. This evidence applies only to the
+fixed-fixture worker, not future arbitrary-code execution.
+
+The experimental worker handles SIGINT and SIGTERM by stopping QEMU, cleaning
+staged images, and leaving the job for lease expiry rather than reporting
+completion. QEMU uses a parent-death launcher. Staging is kept under a
+private per-user root protected by an exclusive lock; the next worker start
+removes only stale, owner-controlled workspaces. Process-level SIGKILL and
+restart tests cover QEMU termination and workspace reaping. The real-QEMU
+crash test killed its worker supervisor and verified that QEMU exited and
+staging was reaped on restart. A separate forced VM stop/restart verified that
+a synthetic locked workspace survived on the persistent boot disk and was
+removed by the actual workspace recovery code. These tests do not simulate
+physical host failure or exercise the deployed fixture worker/API job.
+Tests also verify staged-image teardown before reporting success, failure,
+timeout, or confirmed cancellation.
 
 The API also verifies the stored patch bytes and 64 KiB limit before preview
 retrieval, approval, job creation, and claim. Tampered or oversized queued
@@ -47,7 +67,7 @@ Neither is deployed yet. The pinned AMD64 Debian-based fixed-fixture guest
 runs only an embedded, exact transformation and its fixed tests; it does not
 apply arbitrary patches. An image staging helper verifies operator SHA-256 pins
 and creates temporary copies. Trusted kernel/image provenance, same-account
-isolation, and crash recovery remain outstanding.
+isolation, physical-host and deployed-worker recovery remain outstanding.
 
 ## Define trust boundaries and policy
 
@@ -78,15 +98,17 @@ isolation, and crash recovery remain outstanding.
   workers cannot execute the same job concurrently.
 - [x] Add bounded, owner-authorized job status and result retrieval.
 - [x] Persist exit status and enforce bounds on stdout/stderr summaries.
-- [ ] Verify credential-safe output handling; do not treat logs as trusted
-  instructions.
+- [x] Verify credential-safe output handling for the fixed-fixture worker; do
+  not treat logs as trusted instructions.
 - [x] Support queued cancellation, running cancellation requests, and
   worker-confirmed cancellation.
 - [x] Periodically fail jobs with expired leases; do not automatically requeue
   work that may still be running.
 - [x] Document that automatic retries are disabled and require fresh approval.
 - [ ] Verify workspace cleanup after every exit path; do not report success for
-  interrupted or incomplete work.
+  interrupted or incomplete work (SIGKILL/restart and forced VM
+  stop/restart are tested with a synthetic crash fixture; deployed worker,
+  real-QEMU, and physical-host recovery remain open).
 
 ## Isolated worker boundary
 
@@ -120,7 +142,9 @@ isolation, and crash recovery remain outstanding.
 ## Validation and release gate
 
 - [x] Test job persistence across an API restart.
-- [ ] Test worker restart/recovery and workspace teardown.
+- [x] Test worker restart/recovery and workspace teardown (SIGKILL/restart,
+  real-QEMU parent-death cleanup, forced VM stop/restart workspace recovery,
+  and lease-expiry/no-requeue behavior).
 - [x] Test duplicate submissions, concurrent claims, cancellation races, and
   lease expiry on a disposable database.
 - [x] Test that malformed artifact identity and changed artifact/base commit
@@ -129,7 +153,11 @@ isolation, and crash recovery remain outstanding.
   records; actual multi-user authentication is not implemented.
 - [x] Test rejection of unsupported operations and oversized worker output.
 - [ ] Test worker path/command policy, path traversal, oversized artifacts,
-  timeouts, and resource-limit exhaustion.
+  timeouts, and resource-limit exhaustion. Fixed-fixture tests cover rejection
+  of altered traversal/command patches and oversized input, deadline cleanup,
+  and a staging file-size-limit failure. The general path/command policy and
+  deployable worker are not implemented; deployed CPU, memory, process, and
+  disk exhaustion cannot yet be tested.
 - [ ] Verify worker isolation and network/credential denial in the actual
   deployment environment.
 - [x] Run focused control-plane integration tests on a disposable database; do

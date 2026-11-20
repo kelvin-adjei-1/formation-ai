@@ -6,6 +6,15 @@ operator-pinned images before claiming, validates the claimed artifact,
 heartbeats during execution, and confirms cancellation. It removes staged
 images before reporting completion and publishes only fixed result summaries,
 not guest output. A failed heartbeat stops execution without completion.
+SIGINT and SIGTERM trigger graceful QEMU and staged-image cleanup; a forced
+worker kill sends a Linux parent-death signal to QEMU. Private staged
+workspaces are reaped under an exclusive lock for that root when the worker
+restarts. The default private root is `<tempdir>/formationai-worker-<uid>`;
+`TMPDIR` can select a persistent test root. A host failure still relies on
+restart recovery and job-lease expiry.
+Guest serial output is checked only for the exact success marker and is never
+sent to the API; QEMU receives no worker environment variables. This has been
+tested only for the fixed-fixture worker.
 
 The guest in `guest/fixture.Dockerfile` contains the fixed fixture and patch.
 It checks their identities, performs the exact known transformation (not a
@@ -37,7 +46,8 @@ failure is not completed; the API lease must expire.
 
 `qemu_probe.run_probe` starts an operator-supplied trusted diagnostic kernel
 and initramfs on non-root Linux, using KVM, no guest NIC or disk, fixed QEMU
-arguments, a cleared environment, bounded serial output, and a deadline.
+arguments, parent-death signaling, a cleared environment, bounded
+serial output, and a deadline.
 Cancellation and cleanup terminate the QEMU process group. A normal exit
 reports QEMU's exit code; it does not prove that the guest booted successfully.
 Errors starting the process or cleaning it up are surfaced to the caller.
@@ -51,6 +61,14 @@ to copy that kernel into its temporary directory. The test boots a guest,
 checks its visible network and block devices, verifies the network check detects
 an emulated PCI NIC connected only to an isolated QEMU hub, and tests timeout
 and cancellation against a second guest that sleeps.
+
+To test recovery from an abrupt worker-process death with real QEMU, run
+`python3 tests/e2e/test_worker_qemu_crash_recovery.py --kernel <absolute-kernel>`
+as a non-root KVM user. It builds a temporary sleep-only initramfs from the
+host's BusyBox, kills only its own worker process, verifies the real QEMU child
+exits, then starts the workspace recovery code and checks that staging is
+reaped. This is a process-crash test, not a physical-host failure, deployed
+service, or real API job test.
 
 `guest_images.stage_guest_images` stages a kernel and initramfs in a private
 temporary directory, checks each against an operator-pinned SHA-256, and
@@ -82,9 +100,10 @@ over IAP, with the API kept on loopback. The worker's authenticated loopback
 client has only been tested against a disposable mock; the tunnel to the real
 API has not been implemented or validated.
 
-This is not validated against the real API or job queue. It is not a security boundary
-for untrusted guests or generated code: image provenance, host sandboxing,
-resource enforcement, output redaction, worker recovery, and deployment
-isolation have not been established. Process groups do not contain processes
-that deliberately leave the group. Do not put credentials in the guest or
-treat its serial output as safe to publish.
+This is not validated against the real API or job queue. It is not a security
+boundary for untrusted guests or generated code: image provenance, host
+sandboxing, resource enforcement, output redaction, physical-host failure
+recovery, deployed fixture-worker/API recovery, and deployment isolation have
+not been established. Process groups do not contain processes that deliberately
+leave the group. Do not put credentials in the guest or treat its serial output
+as safe to publish.
