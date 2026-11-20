@@ -1,6 +1,8 @@
 import hashlib
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -40,10 +42,14 @@ class QemuProbeTests(unittest.TestCase):
             "assert '-nodefaults' in sys.argv and '-monitor' in sys.argv\n"
             "assert not set(sys.argv) & {'-netdev', '-device', '-drive', '-blockdev', '-hda'}\n"
             "assert 'FORMATIONAI_PROBE_SECRET' not in os.environ\n"
+            "assert 'JOB_WORKER_TOKEN' not in os.environ\n"
             "assert os.getcwd() == '/'\n"
             "print('trusted guest output')"
         )
-        with mock.patch.dict(os.environ, {"FORMATIONAI_PROBE_SECRET": "not-a-real-secret"}):
+        with mock.patch.dict(os.environ, {
+            "FORMATIONAI_PROBE_SECRET": "not-a-real-secret",
+            "JOB_WORKER_TOKEN": "not-a-real-token",
+        }):
             result = self.probe()
         self.assertEqual((result.outcome, result.exit_code), ("exited", 0))
         self.assertIn("trusted guest output", result.output)
@@ -102,6 +108,59 @@ class QemuProbeTests(unittest.TestCase):
             time.sleep(0.01)
         else:
             self.fail("Descendant was still running after probe timeout")
+
+    def test_worker_death_kills_qemu(self):
+        pid_file = self.kernel.parent / "qemu.pid"
+        self.fake_qemu(
+            "import os,time\n"
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+            "time.sleep(30)"
+        )
+        worker_code = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'services' / 'worker')!r})\n"
+            "from pathlib import Path\n"
+            "import qemu_probe\n"
+            f"qemu_probe.run_probe(Path({str(self.kernel)!r}), Path({str(self.initramfs)!r}), "
+            f"qemu=Path({str(self.qemu)!r}), timeout=120)\n"
+        )
+        worker = subprocess.Popen(
+            [sys.executable, "-c", worker_code],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin"},
+            start_new_session=True,
+        )
+        qemu_pid = None
+        try:
+            deadline = time.monotonic() + 5
+            while not pid_file.exists() and worker.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(pid_file.exists(), "QEMU did not start.")
+            qemu_pid = int(pid_file.read_text())
+            os.kill(worker.pid, signal.SIGKILL)
+            worker.wait(timeout=5)
+
+            for _ in range(200):
+                try:
+                    state = (Path("/proc") / str(qemu_pid) / "stat").read_text().rsplit(") ", 1)[1][0]
+                except FileNotFoundError:
+                    break
+                if state == "Z":
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("QEMU was still running after its worker was killed.")
+        finally:
+            if worker.poll() is None:
+                os.kill(worker.pid, signal.SIGKILL)
+                worker.wait(timeout=5)
+            if qemu_pid is not None:
+                try:
+                    os.kill(qemu_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
     def test_failure_and_invalid_timeout_are_reported(self):
         self.fake_qemu("raise SystemExit(7)")

@@ -342,19 +342,73 @@ the diagnostic image tag were removed.
 
 ## Experimental fixed-fixture worker
 
-- Nine supervisor tests passed in a non-root Linux container, covering
+- Thirteen supervisor tests passed in a non-root Linux container, covering
   pre-claim host and image failures, artifact rejection, heartbeat failure,
-  cancellation, cleanup-before-completion, and a loopback mock API.
+  cancellation, SIGTERM cleanup, output redaction, and a loopback mock API.
+- The expanded supervisor suite passed 20 tests in a non-root, network-disabled
+  Linux container. Recomputed-hash traversal and command-bearing patches,
+  unsupported operations, and patches above 64 KiB were rejected without
+  execution or completion. Untrusted extra command/path fields did not reach
+  the fake QEMU invocation. Sparse kernel and initramfs files one byte above
+  their respective 128 MiB and 512 MiB limits were rejected before a claim,
+  with staging removed.
+- A short job deadline terminated a fake QEMU process and removed staging
+  before a failed result; an already expired deadline did not execute or
+  complete. The test also verified the 90-second worker timeout cap. A
+  subprocess with an OS-enforced one-byte file-size limit failed image staging
+  with `EFBIG` before claiming and left no staged files. This is not a test of
+  deployed CPU, memory, process, or disk quotas or general path containment.
+- On November 20, 2026, the fixed-fixture supervisor and runner suites were
+  rerun in a non-root, network-disabled container: 20 and 14 tests passed.
+  The worker still accepts only the pinned patch and fixed operation; it has
+  no general path/command enforcement. The Compose configuration has no
+  worker service, and a read-only check on the development VM found no
+  matching worker service or process. Deployed exhaustion testing remains
+  blocked until the isolated worker and its host resource limits exist. The
+  guest's 64-process limit, 64 MiB tmpfs, and QEMU's 256 MiB guest memory
+  configuration are not evidence of host-level containment.
+- Three workspace tests passed, including a real subprocess SIGKILL followed
+  by stale-workspace reaping on restart, lock contention, and symlink rejection.
+- Eight QEMU probe tests passed, including a subprocess SIGKILL that verified
+  QEMU exits through parent-death signaling.
+- The real-QEMU crash-recovery check passed on November 20, 2026:
+  `tests/e2e/test_worker_qemu_crash_recovery.py --kernel <absolute-kernel>`.
+  Running as a non-root user with temporary KVM group access, it killed only
+  its test supervisor while real QEMU was active, verified the QEMU child
+  exited, and confirmed restart recovery reaped the staged images. This
+  exercised the production QEMU probe and workspace recovery code, not the
+  fixture-worker CLI or API.
+- Staged-image teardown was verified before reporting success, failure,
+  timeout, and confirmed cancellation. SIGKILL/restart cleanup is covered by
+  process-level tests.
+- The Google Cloud development VM was force-stopped with
+  `gcloud compute instances stop --no-graceful-shutdown`, then restarted. A
+  synthetic process held the workspace lock with a staged marker and sleep
+  child; after reboot, both old PIDs were gone while the stale staging
+  directory persisted on the boot disk. Running the actual
+  `worker_workspace` recovery code reaped that directory. This verified VM
+  stop/restart workspace recovery, not a physical host failure or a live
+  deployed worker/API job.
+- A restarted supervisor simulation confirmed an unexpired claim is not
+  re-executed and its staged images are removed. The disposable API job test
+  now verifies that an expired lease fails, rejects the stale worker, and is
+  not requeued to a worker using a new ID.
+- `tests/e2e/test_jobs.py` passed against a fresh disposable Compose stack and
+  database. The test confirmed the expired job was not claimed after restart;
+  the isolated containers, network, and database volume were removed.
 - On the Google Cloud KVM development VM, the worker claimed a job from a
   disposable local mock API, booted the fixed-fixture guest, ran the fixed
   tests, and reported success. A separately repackaged image with a modified
   fixture was rejected by the guest and reported failure. QEMU ran as a
   non-root user with temporary KVM group access; image pins were calculated
   locally, not independently authenticated.
-- Image staging, QEMU probe, and runner regressions passed: 4, 7, and 14 tests
+- Image staging, QEMU probe, and runner regressions passed: 4, 8, and 14 tests
   respectively. The initramfs builder's 2 tests passed on the KVM host.
+- A delivered SIGTERM killed the QEMU process group, cleaned staged images,
+  avoided job completion, and returned the expected CLI exit code.
 
 This is not real-API or IAP reverse-tunnel integration, a security review, or
-an isolation test for hostile code. Recovery after abrupt failure, host-level
-resource containment, image provenance, and credential/network denial remain
-unverified. Arbitrary generated-code execution remains disabled.
+an isolation test for hostile code. Physical host failure, recovery of a
+deployed fixture-worker/API job, host-level resource containment, image
+provenance, and deployment credential/network denial remain unverified.
+Arbitrary generated-code execution remains disabled.
