@@ -68,6 +68,10 @@ runs only an embedded, exact transformation and its fixed tests; it does not
 apply arbitrary patches. An image staging helper verifies operator SHA-256 pins
 and creates temporary copies. Trusted kernel/image provenance, same-account
 isolation, physical-host and deployed-worker recovery remain outstanding.
+The worker now supports persistent polling and has a systemd service template
+with loopback IP filtering and cgroup resource limits. Neither the unit nor
+real-API/tunnel integration has been validated on a deployed host. This
+template runs only the fixed fixture and is not a boundary for untrusted code.
 
 ## Define trust boundaries and policy
 
@@ -114,6 +118,13 @@ isolation, physical-host and deployed-worker recovery remain outstanding.
 
 - [ ] Implement a dedicated disposable worker boundary appropriate for
   untrusted code; do not rely on Docker alone as the security boundary.
+- [ ] Validate the fixed-fixture systemd service template on the target
+  Debian 12 or Ubuntu 24.04 KVM host, including cgroup-v2 IP filtering, KVM
+  device permissions, resource limits, restart behavior, and the IAP reverse
+  tunnel. The transient cgroup, IP, and KVM probe passed on the development
+  host; the installed service, restart behavior, and IAP tunnel remain
+  unverified. This is deployment plumbing only and does not satisfy the
+  untrusted-code boundary.
 - [ ] Keep the worker outside the API container and deny access to the Docker
   socket, host repository, database credentials, planner credentials, and
   unrelated host files.
@@ -156,8 +167,8 @@ isolation, physical-host and deployed-worker recovery remain outstanding.
   timeouts, and resource-limit exhaustion. Fixed-fixture tests cover rejection
   of altered traversal/command patches and oversized input, deadline cleanup,
   and a staging file-size-limit failure. The general path/command policy and
-  deployable worker are not implemented; deployed CPU, memory, process, and
-  disk exhaustion cannot yet be tested.
+  isolated worker for generated code are not implemented; deployed CPU,
+  memory, process, and disk exhaustion cannot yet be tested.
 - [ ] Verify worker isolation and network/credential denial in the actual
   deployment environment.
 - [x] Run focused control-plane integration tests on a disposable database; do

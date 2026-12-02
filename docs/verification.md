@@ -412,3 +412,42 @@ an isolation test for hostile code. Physical host failure, recovery of a
 deployed fixture-worker/API job, host-level resource containment, image
 provenance, and deployment credential/network denial remain unverified.
 Arbitrary generated-code execution remains disabled.
+
+## Worker service template
+
+On November 22, 2026, `tests/e2e/test_fixture_worker.py` passed all 23 tests
+in a non-root Linux container with container networking disabled. The suite
+covers persistent polling after an idle result and after processing a job,
+alongside the existing fixed-fixture supervisor checks. Python syntax checks
+and `git diff --check` also passed on the Windows host. The service unit passed
+`systemd-analyze verify` in Debian 12 with systemd 252.
+
+The new systemd unit is deployment configuration only. Parser validation does
+not demonstrate that it can start or that its cgroup/IP restrictions, real
+API, reverse tunnel, KVM device access, and deployed resource limits work on a
+host. Those deployment checks remain open. It still runs only the exact fixed
+fixture; generated-code execution remains disabled.
+
+A read-only preflight of the existing Google Cloud KVM development host on
+November 22 found Ubuntu 24.04.5, systemd 255, cgroup v2 with CPU, memory, and
+process controllers, QEMU 8.2, and `/dev/kvm`. The `kvm` group exists, but the
+interactive SSH account itself has no KVM access; the service unit grants that
+group to the dedicated worker account. No worker files, guest images, or
+worker environment file are installed there.
+
+On November 22, `scripts/check-worker-systemd-host.sh` passed on that host
+using a transient systemd service and the non-root OS Login account with the
+`kvm` supplementary group. It confirmed the configured memory, swap, CPU, and
+process cgroup values; successfully opened `/dev/kvm`; connected over loopback;
+and verified that a listener on the VM's non-loopback address was unreachable
+under the IP filter. No external endpoint was contacted. The transient unit was
+collected and both temporary probe files were removed. This validates host
+support for those controls, not the installed worker unit or service lifecycle.
+The actual worker, guest images, credentials, and IAP reverse tunnel have not
+been deployed or tested.
+
+The fixed-fixture supervisor, workspace-recovery, and QEMU-probe regression
+suites were rerun in a non-root Linux container with networking disabled:
+23, 3, and 8 tests passed, respectively. These cover local success/failure/
+timeout/cancellation cleanup and process/workspace recovery, not recovery of a
+deployed worker or API job.

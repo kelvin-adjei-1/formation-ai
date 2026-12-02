@@ -4,3 +4,4 @@ tests/fixtures/sample-api/app.py text eol=lf
 tests/fixtures/sample-api/tests/test_app.py text eol=lf
 scripts/build-diagnostic-initramfs.sh text eol=lf
 scripts/check-qemu-probe.sh text eol=lf
+scripts/check-worker-systemd-host.sh text eol=lf

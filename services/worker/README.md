@@ -1,7 +1,7 @@
 # Experimental fixed-fixture worker
 
-`fixture_worker.py` is an opt-in, single-claim supervisor for the exact fixed
-preview only. It checks non-root Linux, KVM and QEMU availability, stages
+`fixture_worker.py` is an opt-in supervisor for the exact fixed preview only.
+It checks non-root Linux, KVM and QEMU availability, stages
 operator-pinned images before claiming, validates the claimed artifact,
 heartbeats during execution, and confirms cancellation. It removes staged
 images before reporting completion and publishes only fixed result summaries,
@@ -16,6 +16,110 @@ Guest serial output is checked only for the exact success marker and is never
 sent to the API; QEMU receives no worker environment variables. This has been
 tested only for the fixed-fixture worker.
 
+## Host service template
+
+`systemd/formationai-worker.service` runs the fixed-fixture supervisor as a
+continuously polling, non-root service. It uses a dedicated account with
+device access limited to `/dev/kvm` and `/dev/null`, a persistent private
+state directory, loopback-only IP filtering, and systemd CPU, memory, process,
+and device limits. The supervisor sleeps between empty queue polls; systemd
+restarts it after an unexpected error. Its QEMU subprocess receives a cleared
+environment and no guest network device. The CLI remains one-shot unless
+`--continuous` is supplied. The continuous supervisor retains its validated
+image staging while idle and removes it before recording a job's completion.
+
+This template is not a general generated-code sandbox. It accepts only the
+exact fixed fixture and has not been validated on a deployed host. Host-level
+disk quotas, image provenance, cgroup enforcement, tunnel availability, and
+worker/API recovery must be verified before treating it as an execution
+boundary. Generated-code execution must remain disabled.
+
+For a disposable Debian 12 or Ubuntu 24.04 AMD64 KVM host with systemd 252 or
+newer and cgroup v2, install Python 3 and QEMU
+(`/usr/bin/qemu-system-x86_64`), and verify that the host exposes `/dev/kvm`:
+
+1. Install the project as root-owned, read-only files under
+   `/opt/formationai`. Install the trusted kernel and initramfs under
+   `/opt/formationai/guest`; independently verify their provenance and record
+   their SHA-256 pins.
+2. Create the `formationai-worker` service account with a primary group of the
+   same name. The account must be non-root; the unit grants it only the `kvm`
+   supplementary group for `/dev/kvm` access. Do not grant it sudo or other
+   privileged groups. For a new host:
+
+   ```sh
+   sudo groupadd --system formationai-worker
+   sudo useradd --system --gid formationai-worker \
+     --home-dir /nonexistent --shell /usr/sbin/nologin formationai-worker
+   getent group kvm
+   stat -c '%A %U %G %n' /dev/kvm
+   ```
+
+   systemd creates the private persistent state directory from the unit's
+   `StateDirectory` setting.
+3. Create `/etc/formationai/worker.env` as a root-owned mode-0600 file:
+
+   ```text
+   API_PORT=18080
+   WORKER_ID=formationai-kvm-01
+   KERNEL_PATH=/opt/formationai/guest/vmlinuz
+   KERNEL_SHA256=<trusted-kernel-sha256>
+   INITRAMFS_PATH=/opt/formationai/guest/initramfs.cpio.gz
+   INITRAMFS_SHA256=<trusted-initramfs-sha256>
+   JOB_WORKER_TOKEN=<worker-token>
+   ```
+
+   Set `JOB_WORKER_TOKEN` to the same worker secret configured for the API.
+   Do not commit or log this file.
+4. Install the unit at
+   `/etc/systemd/system/formationai-worker.service`, reload systemd, then
+   verify it:
+
+   ```sh
+   sudo install -o root -g root -m 0644 \
+     /opt/formationai/services/worker/systemd/formationai-worker.service \
+     /etc/systemd/system/formationai-worker.service
+   sudo systemctl daemon-reload
+   systemd-analyze verify /etc/systemd/system/formationai-worker.service
+   ```
+5. From the trusted workstation that runs the local API, establish the
+   workstation-initiated IAP SSH reverse forward before starting the worker:
+
+   ```sh
+   gcloud compute ssh <worker-vm> --project <project> --zone <zone> \
+     --tunnel-through-iap -- \
+     -o ExitOnForwardFailure=yes -N \
+     -R 127.0.0.1:18080:127.0.0.1:5080
+   ```
+
+   This binds the API forward to the worker VM's loopback only; do not expose
+   port 18080 through a VM firewall rule. Keep the tunnel process supervised
+   separately and stop the worker if the tunnel is lost.
+6. With the tunnel available, enable and start the worker:
+   `sudo systemctl enable --now formationai-worker.service`.
+
+The worker's `IPAddressDeny`/`IPAddressAllow` restrictions require functional
+systemd IP filtering on cgroup v2. Verify the unit, loopback API access,
+rejection of external worker connections, KVM access, cgroup resource limits,
+and service restart/stop behavior on the target VM. The transient host probe
+below validates several host controls, but the installed-service and tunnel
+checks have not passed. Do not use the existing shared Neon database for tests.
+
+Before installing the worker unit, the systemd host controls can be checked
+with a short-lived transient service that runs no job:
+
+```sh
+sudo sh scripts/check-worker-systemd-host.sh formationai-worker
+```
+
+The probe applies the unit's device, network, CPU, memory, and process limits
+to the specified non-root account. It verifies those cgroup values, opens
+`/dev/kvm`, connects over loopback, and confirms a connection to a temporary
+listener on the host's non-loopback address is denied. No external endpoint is
+contacted. systemd removes the transient unit after it exits. This checks host
+support for these controls; it does not validate the installed worker unit,
+API tunnel, credential isolation, or an untrusted-code boundary.
+
 The guest in `guest/fixture.Dockerfile` contains the fixed fixture and patch.
 It checks their identities, performs the exact known transformation (not a
 general patch application), verifies the transformed hashes, and runs the
@@ -23,11 +127,29 @@ fixed tests as a non-root guest user in a bounded tmpfs. The guest init itself
 runs as root. The success marker is trustworthy only when the kernel and guest
 images are trusted; hashes alone do not authenticate their provenance.
 
-Build the guest from the repository root with
-`docker build --platform linux/amd64 -f services/worker/guest/fixture.Dockerfile -t <unique-tag> .`.
-Export a newly created container and package it with the trusted-export
-builder described below. On a non-root Linux KVM host, the disposable mock
-integration can be run with:
+Build and package the fixture guest from the repository root:
+
+```sh
+docker build --platform linux/amd64 \
+  -f services/worker/guest/fixture.Dockerfile -t <unique-tag> .
+container=$(docker create <unique-tag>)
+docker export --output <absolute-trusted-export.tar> "$container"
+docker rm "$container"
+sh scripts/build-fixture-initramfs.sh \
+  <absolute-trusted-export.tar> <new-absolute-initramfs.cpio.gz>
+sha256sum <new-absolute-initramfs.cpio.gz>
+```
+
+The fixture packager requires the regular `app.py`, `test_app.py`, and
+`preview.patch` files produced by the Dockerfile and emits a reproducible,
+root-owned CPIO archive. It unpacks only a trusted export created from this
+repository's pinned fixture Dockerfile; it is not a safe unpacker for
+untrusted archives, and the archive hash does not authenticate the base image
+or build provenance. Record image and kernel hashes from an independently
+trusted source before using them as worker pins. The diagnostic guest uses
+the separate `scripts/build-diagnostic-initramfs.sh` entry point.
+
+On a non-root Linux KVM host, the disposable mock integration can be run with:
 
 ```sh
 python3 tests/e2e/test_worker_kvm_integration.py \
@@ -38,9 +160,10 @@ python3 tests/e2e/test_worker_kvm_integration.py \
 The worker CLI requires `--experimental-fixed-fixture`, `--api-port`,
 `--worker-id`, and the same kernel and initramfs options. Its loopback API
 token comes from `JOB_WORKER_TOKEN`; do not put credentials in the guest.
-It has not been tested with the real API or the proposed reverse tunnel and
-is not a deployable service. An invalid claimed artifact or a communication
-failure is not completed; the API lease must expire.
+The systemd unit is deployment plumbing for this fixed-fixture supervisor;
+it has not been tested with the real API or the proposed reverse tunnel.
+An invalid claimed artifact or a communication failure is not completed; the
+API lease must expire.
 
 ## Trusted QEMU probe foundation
 
@@ -88,12 +211,11 @@ and powers off; it accepts no jobs. Build it from the repository root with
 Export a newly created container using `docker export --output <tar> <container-id>`,
 then remove that container. On non-root Linux, run
 `sh scripts/build-diagnostic-initramfs.sh <absolute-trusted-tar> <new-absolute-output>`.
-This needs GNU `tar`, `cpio`, `gzip`, and coreutils. It accepts only a trusted
-root filesystem export; it is not a safe unpacker for untrusted archives. It
-selects the diagnostic runtime, normalizes archive metadata, refuses to
-overwrite an output, and prints its SHA-256. Pin the resulting hash and the
-separate kernel hash from a trusted source; the host kernel is not built or
-pinned by this script.
+This and the fixture packager share a deterministic archive builder. It needs
+GNU `tar`, `cpio`, `gzip`, and coreutils, accepts only a trusted root filesystem
+export, normalizes archive metadata, refuses to overwrite an output, and prints
+its SHA-256. Pin the resulting hash and the separate kernel hash from a trusted
+source; the host kernel is not built or pinned by this script.
 
 The selected control-plane path is a workstation-initiated SSH reverse tunnel
 over IAP, with the API kept on loopback. The worker's authenticated loopback
