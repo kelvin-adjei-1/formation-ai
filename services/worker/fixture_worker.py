@@ -1,4 +1,4 @@
-"""Experimental, single-job supervisor for the exact fixed fixture only."""
+"""Experimental supervisor for the exact fixed fixture only."""
 import argparse
 from datetime import datetime, timezone
 import http.client
@@ -10,6 +10,7 @@ import signal
 import stat
 import sys
 import threading
+import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
@@ -159,46 +160,53 @@ def run_one(api, kernel, kernel_hash, initramfs, initramfs_hash):
 
 def _run_one(api, kernel, kernel_hash, initramfs, initramfs_hash, workspace_root):
     validate_execution_host()
+    with stage_guest_images(
+        kernel, kernel_hash, initramfs, initramfs_hash, workspace_root=workspace_root,
+    ) as images:
+        job = _run_claim(api, images.kernel, images.initramfs)
+    if job is None:
+        return "idle"
+    job_id, lease, status = job
+    return _complete_claim(api, job_id, lease, status)
+
+
+def _run_claim(api, kernel, initramfs):
+    claim = api.claim()
+    if claim is None:
+        return None
+    job_id, lease, deadline = _claim_identity(claim)
+    try:
+        validate_claim_artifact(claim)
+    except InvalidArtifact as error:
+        raise WorkerError("Claim failed fixed-fixture artifact preflight.") from error
+
     cancelled = threading.Event()
     finished = threading.Event()
     heartbeat_errors = []
     thread = None
     try:
-        # Staging precedes the claim so invalid images cannot consume a job.
-        with stage_guest_images(
-            kernel, kernel_hash, initramfs, initramfs_hash, workspace_root=workspace_root,
-        ) as images:
-            claim = api.claim()
-            if claim is None:
-                return "idle"
-            job_id, lease, deadline = _claim_identity(claim)
-            try:
-                validate_claim_artifact(claim)
-            except InvalidArtifact as error:
-                raise WorkerError("Claim failed fixed-fixture artifact preflight.") from error
-
-            def heartbeat_loop():
-                while not finished.wait(HEARTBEAT_SECONDS):
-                    try:
-                        if api.heartbeat(job_id, lease):
-                            cancelled.set()
-                            return
-                    except Exception as error:
-                        heartbeat_errors.append(error)
+        def heartbeat_loop():
+            while not finished.wait(HEARTBEAT_SECONDS):
+                try:
+                    if api.heartbeat(job_id, lease):
                         cancelled.set()
                         return
+                except Exception as error:
+                    heartbeat_errors.append(error)
+                    cancelled.set()
+                    return
 
-            if api.heartbeat(job_id, lease):
-                cancelled.set()
-            remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
-            if remaining <= 0:
-                raise WorkerError("Claimed job deadline has expired.")
-            thread = threading.Thread(target=heartbeat_loop, name="fixture-worker-heartbeat")
-            thread.start()
-            result = run_probe(
-                images.kernel, images.initramfs,
-                timeout=min(remaining, 90), cancel=cancelled,
-            )
+        if api.heartbeat(job_id, lease):
+            cancelled.set()
+        remaining = (deadline - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            raise WorkerError("Claimed job deadline has expired.")
+        thread = threading.Thread(target=heartbeat_loop, name="fixture-worker-heartbeat")
+        thread.start()
+        result = run_probe(
+            kernel, initramfs,
+            timeout=min(remaining, 90), cancel=cancelled,
+        )
     finally:
         finished.set()
         if thread is not None and thread.ident is not None:
@@ -217,6 +225,10 @@ def _run_one(api, kernel, kernel_hash, initramfs, initramfs_hash, workspace_root
         status = "succeeded"
     else:
         status = "failed"
+    return job_id, lease, status
+
+
+def _complete_claim(api, job_id, lease, status):
     try:
         api.complete(job_id, lease, _result(status))
     except WorkerHttpError as error:
@@ -227,11 +239,30 @@ def _run_one(api, kernel, kernel_hash, initramfs, initramfs_hash, workspace_root
     return status
 
 
+def run_continuously(api, kernel, kernel_hash, initramfs, initramfs_hash, poll_interval):
+    validate_execution_host()
+    with worker_workspace() as workspace_root:
+        while True:
+            with stage_guest_images(
+                kernel, kernel_hash, initramfs, initramfs_hash, workspace_root=workspace_root,
+            ) as images:
+                while True:
+                    job = _run_claim(api, images.kernel, images.initramfs)
+                    if job is not None:
+                        break
+                    time.sleep(poll_interval)
+            job_id, lease, status = job
+            status = _complete_claim(api, job_id, lease, status)
+            print(f"Fixture worker: {status}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--experimental-fixed-fixture", action="store_true", required=True)
     parser.add_argument("--api-port", type=int, required=True)
     parser.add_argument("--worker-id", required=True)
+    parser.add_argument("--continuous", action="store_true")
+    parser.add_argument("--poll-interval", type=int, choices=range(1, 61), default=5)
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--kernel-sha256", required=True)
     parser.add_argument("--initramfs", type=Path, required=True)
@@ -242,7 +273,15 @@ def main():
         for signal_number in (signal.SIGINT, signal.SIGTERM):
             previous_handlers[signal_number] = signal.signal(signal_number, _handle_shutdown)
         api = WorkerApi(args.api_port, args.worker_id, os.environ.get("JOB_WORKER_TOKEN"))
-        status = run_one(api, args.kernel, args.kernel_sha256, args.initramfs, args.initramfs_sha256)
+        if args.continuous:
+            run_continuously(
+                api, args.kernel, args.kernel_sha256, args.initramfs, args.initramfs_sha256,
+                args.poll_interval,
+            )
+        else:
+            status = run_one(api, args.kernel, args.kernel_sha256, args.initramfs, args.initramfs_sha256)
+            print(f"Fixture worker: {status}", flush=True)
+            return 0
     except WorkerShutdown as error:
         print(f"Fixture worker stopped: {error}", file=sys.stderr)
         return error.exit_code
@@ -252,8 +291,6 @@ def main():
     finally:
         for signal_number, handler in previous_handlers.items():
             signal.signal(signal_number, handler)
-    print(f"Fixture worker: {status}")
-    return 0
 
 
 if __name__ == "__main__":

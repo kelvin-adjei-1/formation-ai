@@ -478,6 +478,115 @@ class FixtureWorkerTests(unittest.TestCase):
             original_handlers,
         )
 
+    def test_continuous_worker_reuses_staged_images_while_idle(self):
+        state_root = Path(self.temporary.name) / "state"
+        state_root.mkdir(mode=0o700)
+
+        @contextmanager
+        def workspace():
+            yield state_root
+
+        staged_paths = []
+        shutdown = fixture_worker.WorkerShutdown(signal.SIGTERM)
+
+        class SequenceApi:
+            def __init__(self):
+                self.claims = [None, self_claim, shutdown]
+                self.completions = []
+
+            def claim(self):
+                result = self.claims.pop(0)
+                if isinstance(result, BaseException):
+                    raise result
+                return result
+
+            def heartbeat(self, job_id, lease):
+                return False
+
+            def complete(self, job_id, lease, result):
+                self.assert_staged_images_removed()
+                self.completions.append(result)
+
+            def assert_staged_images_removed(self):
+                if any(path.exists() for path in staged_paths):
+                    raise AssertionError("Staged images remain when the job is completed.")
+
+        self_claim = self.claim
+        api = SequenceApi()
+
+        def fake_probe(kernel, initramfs, **kwargs):
+            staged_paths.extend((kernel, initramfs))
+            return ProbeResult("exited", 0, fixture_worker.SUCCESS_MARKER)
+
+        with mock.patch.object(fixture_worker, "worker_workspace", return_value=workspace()):
+            with mock.patch.object(fixture_worker, "run_probe", side_effect=fake_probe):
+                with mock.patch.object(fixture_worker.time, "sleep") as sleep:
+                    with mock.patch.object(
+                        fixture_worker, "stage_guest_images", wraps=stage_guest_images,
+                    ) as stage:
+                        with self.assertRaises(fixture_worker.WorkerShutdown):
+                            fixture_worker.run_continuously(
+                                api, self.kernel, self.kernel_hash, self.image, self.image_hash, 5,
+                            )
+        self.assertEqual(stage.call_count, 2)
+        self.assertEqual(len(api.completions), 1)
+        self.assertEqual(api.completions[0]["status"], "succeeded")
+        self.assertEqual(len(staged_paths), 2)
+        self.assertTrue(all(not path.exists() for path in staged_paths))
+        sleep.assert_called_once_with(5)
+
+    def test_main_dispatches_continuous_mode(self):
+        arguments = [
+            "fixture_worker",
+            "--experimental-fixed-fixture",
+            "--continuous",
+            "--api-port", "8080",
+            "--worker-id", "fixture-test",
+            "--poll-interval", "7",
+            "--kernel", str(self.kernel),
+            "--kernel-sha256", self.kernel_hash,
+            "--initramfs", str(self.image),
+            "--initramfs-sha256", self.image_hash,
+        ]
+        shutdown = fixture_worker.WorkerShutdown(signal.SIGTERM)
+        with mock.patch.object(sys, "argv", arguments):
+            with mock.patch.dict(os.environ, {"JOB_WORKER_TOKEN": "t" * 32}):
+                with mock.patch.object(
+                    fixture_worker, "run_one",
+                ) as run_one:
+                    with mock.patch.object(
+                        fixture_worker, "run_continuously", side_effect=shutdown,
+                    ) as run_continuously:
+                        with mock.patch("sys.stderr", new_callable=io.StringIO):
+                            self.assertEqual(
+                                fixture_worker.main(),
+                                128 + signal.SIGTERM,
+                            )
+        run_one.assert_not_called()
+        self.assertEqual(run_continuously.call_args.args[-1], 7)
+
+    def test_main_keeps_one_shot_behavior_without_continuous_flag(self):
+        arguments = [
+            "fixture_worker",
+            "--experimental-fixed-fixture",
+            "--api-port", "8080",
+            "--worker-id", "fixture-test",
+            "--kernel", str(self.kernel),
+            "--kernel-sha256", self.kernel_hash,
+            "--initramfs", str(self.image),
+            "--initramfs-sha256", self.image_hash,
+        ]
+        with mock.patch.object(sys, "argv", arguments):
+            with mock.patch.dict(os.environ, {"JOB_WORKER_TOKEN": "t" * 32}):
+                with mock.patch.object(
+                    fixture_worker, "run_one", return_value="idle",
+                ) as run_one:
+                    with mock.patch.object(fixture_worker.time, "sleep") as sleep:
+                        with mock.patch("sys.stdout", new_callable=io.StringIO):
+                            self.assertEqual(fixture_worker.main(), 0)
+        run_one.assert_called_once()
+        sleep.assert_not_called()
+
     def test_loopback_http_client_claims_heartbeats_and_completes(self):
         claim = self.claim
         requests = []
