@@ -1,0 +1,58 @@
+[Unit]
+Description=FormationAI experimental fixed-fixture worker
+After=network.target
+
+[Service]
+Type=simple
+User=formationai-worker
+Group=formationai-worker
+SupplementaryGroups=kvm
+WorkingDirectory=/opt/formationai
+EnvironmentFile=/etc/formationai/worker.env
+Environment=TMPDIR=/var/lib/formationai-worker
+ExecStart=/usr/bin/python3 /opt/formationai/services/worker/fixture_worker.py \
+    --experimental-fixed-fixture --continuous --api-port ${API_PORT} --worker-id ${WORKER_ID} \
+    --kernel ${KERNEL_PATH} --kernel-sha256 ${KERNEL_SHA256} \
+    --initramfs ${INITRAMFS_PATH} --initramfs-sha256 ${INITRAMFS_SHA256}
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+KillMode=control-group
+UMask=0077
+StateDirectory=formationai-worker
+StateDirectoryMode=0700
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+DeviceAllow=/dev/null rw
+IPAddressDeny=any
+IPAddressAllow=127.0.0.0/8
+IPAddressAllow=::1/128
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=1G
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=128
+LimitNOFILE=1024
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
