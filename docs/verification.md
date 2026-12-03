@@ -451,3 +451,59 @@ suites were rerun in a non-root Linux container with networking disabled:
 23, 3, and 8 tests passed, respectively. These cover local success/failure/
 timeout/cancellation cleanup and process/workspace recovery, not recovery of a
 deployed worker or API job.
+
+## Deployed worker preflight: December 3, 2026
+
+The local checkout was clean at `e48801229eb56bba0c5a978d0a20b92c9e8212cb`.
+No disposable Compose project was started and no task, preview, or job was
+created because deployment preflight failed:
+
+- The worker source installed on `formationai-kvm-dev` did not match the
+  checkout's `fixture_worker.py`, including after line-ending normalization.
+- The dedicated `formationai-worker` account could not read and write
+  `/dev/kvm`.
+- A request with a diagnostic invalid worker token through the existing IAP
+  reverse forward returned HTTP 401. This verifies route reachability and
+  rejection only; equality of the worker and API tokens was not verified.
+
+The already-running worker process was stopped, its workstation tunnel process
+was closed, and the VM reached `TERMINATED`. No existing Compose containers or
+database volumes were changed. No job ID or execution result exists for this
+attempt. The deployed worker/API integration and KVM service-account access
+remain unverified; generated-code execution remains disabled.
+
+## Deployed worker preflight follow-up: December 3, 2026
+
+The VM was started only for read-only inspection and a transient systemd host
+probe. Comparing the 11 tracked files under `services/worker` at commit
+`e48801229eb56bba0c5a978d0a20b92c9e8212cb` with
+`/opt/formationai/services/worker` found these bytewise SHA-256 differences:
+
+| File | Pinned commit SHA-256 | Deployed SHA-256 |
+|---|---|---|
+| `services/worker/README.md` | `5cb19b0d9c6c470f6957e6f592bc8c62cd3103d042404944540a71c491ea47e5` | `4fc6036648cf238d86b6255c124740a5b828333bc43474a8c3888a9b112e05b2` |
+| `services/worker/fixture_worker.py` | `454e8eb9a372bb252038f747212af560201a16869748da0df40d76d0f35cc88f` | `50a8b23c2aa9c7283699c50b305078f2622179473327d3f345cf46b8334b656a` |
+| `services/worker/guest/Dockerfile` | `a35195b2103fac31ad50d0e3c9421ea3196712375cf466b4277536608d742f93` | `40489fa7f94a35c09cc8bbae9120256a06610778a15cacab95ef22c5f6a44c85` |
+| `services/worker/guest/fixture.Dockerfile` | `ad93fd9707219f8e91ae6b182cd98dd618abaa6af8e014477000a6ebaef04dda` | `b5e4e8b44ebb04aefc785ffc8f99d8491c1428337936ac9c00d94c9b3f6d3217` |
+| `services/worker/guest_images.py` | `97ab6c1d388d0ae5d430876e4fe5cc6545dbd2a1c4596d2890dde1210f84541a` | `f439e214cac11df4941212db9a67241674841f7eb6756c6f82bc86595b17c2e3` |
+| `services/worker/parent_death_exec.py` | `785ee1913c2c3656546b12389606fa2521decf42f2c2569201f74ca08616dc54` | `796faa0e920c1aee6ea665e2244f7e34558c3878027a7978a4a85f3f49176e3c` |
+| `services/worker/qemu_probe.py` | `f48b8ec9b5ae7ab5a59fd1bc41f8c5fd471bb3235861e662ada82d7d8d6e92fc` | `e8877b1ed1e8d753b13bd83ec0bddc315307ac67e00dfcb23ff18aefff694f7a` |
+| `services/worker/systemd/formationai-worker.service` | `38e1e6862dad088dd96f8ae3f89cccebf7b43ef20a8f91d52b1cf9d92592d522` | `365ff96d18bff7da7e8a145468779978e648cd0c0da7546251555ed645827b9c` |
+| `services/worker/worker_workspace.py` | `3eb5545fd2e685086495ffd08fe79db650bd0e84da2f3239715478b63283dfd7` | `7f9b22756833062af0c70cb27b5aec5ea988c9f26312e83018481b6a6111f694` |
+
+The other two tracked files, `services/worker/guest/fixture_init.py` and
+`services/worker/guest/init.py`, matched. The `fixture_worker.py` difference
+also remained after removing carriage returns from the deployed file.
+
+The installed unit's effective settings included `User=formationai-worker`,
+`Group=formationai-worker`, `SupplementaryGroups=kvm`, `DevicePolicy=closed`,
+and `DeviceAllow=/dev/kvm rw`. The pinned repository's transient host probe
+passed with those group/device restrictions: the service account opened
+`/dev/kvm`, resource limits were applied, loopback worked, and non-loopback
+connections were denied. This did not start the installed worker service or
+verify its API/tunnel integration.
+
+The source mismatch remains a release blocker, so no worker was started and no
+task, preview, or job was submitted. The transient probe files were removed,
+the VM was returned to `TERMINATED`, and existing Compose containers and
+volumes were left untouched. Generated-code execution remains disabled.
