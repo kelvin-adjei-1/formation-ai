@@ -84,6 +84,9 @@ def worker_workspace(root=None):
             _remove_stale_workspaces(root)
             yield root
         finally:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            try:
+                _remove_stale_workspaces(root)
+            finally:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
     finally:
         os.close(descriptor)

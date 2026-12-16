@@ -507,3 +507,229 @@ The source mismatch remains a release blocker, so no worker was started and no
 task, preview, or job was submitted. The transient probe files were removed,
 the VM was returned to `TERMINATED`, and existing Compose containers and
 volumes were left untouched. Generated-code execution remains disabled.
+
+## Correction: worker comparison against the pinned commit
+
+The preceding follow-up incorrectly labeled local working-tree hashes as
+`e48801229eb56bba0c5a978d0a20b92c9e8212cb` hashes. Direct hashes of the Git
+objects at that commit show that all 11 deployed worker files match exactly;
+there are no content diffs against the pinned commit. The prior nine-file
+mismatch table is retained above as an audit trail but is superseded by this
+comparison.
+
+| File | Pinned commit SHA-256 | Deployed SHA-256 |
+|---|---|---|
+| `services/worker/README.md` | `4fc6036648cf238d86b6255c124740a5b828333bc43474a8c3888a9b112e05b2` | `4fc6036648cf238d86b6255c124740a5b828333bc43474a8c3888a9b112e05b2` |
+| `services/worker/fixture_worker.py` | `50a8b23c2aa9c7283699c50b305078f2622179473327d3f345cf46b8334b656a` | `50a8b23c2aa9c7283699c50b305078f2622179473327d3f345cf46b8334b656a` |
+| `services/worker/guest/Dockerfile` | `40489fa7f94a35c09cc8bbae9120256a06610778a15cacab95ef22c5f6a44c85` | `40489fa7f94a35c09cc8bbae9120256a06610778a15cacab95ef22c5f6a44c85` |
+| `services/worker/guest/fixture.Dockerfile` | `b5e4e8b44ebb04aefc785ffc8f99d8491c1428337936ac9c00d94c9b3f6d3217` | `b5e4e8b44ebb04aefc785ffc8f99d8491c1428337936ac9c00d94c9b3f6d3217` |
+| `services/worker/guest/fixture_init.py` | `52ccf4aafa15f25345abd499b5d17d6de213d57256a9c5e1a7a2259874144834` | `52ccf4aafa15f25345abd499b5d17d6de213d57256a9c5e1a7a2259874144834` |
+| `services/worker/guest/init.py` | `cf7670ca806367acd5979d57c4eeaa64f6ed83201df9e54cfd8ee2fc26993aa9` | `cf7670ca806367acd5979d57c4eeaa64f6ed83201df9e54cfd8ee2fc26993aa9` |
+| `services/worker/guest_images.py` | `f439e214cac11df4941212db9a67241674841f7eb6756c6f82bc86595b17c2e3` | `f439e214cac11df4941212db9a67241674841f7eb6756c6f82bc86595b17c2e3` |
+| `services/worker/parent_death_exec.py` | `796faa0e920c1aee6ea665e2244f7e34558c3878027a7978a4a85f3f49176e3c` | `796faa0e920c1aee6ea665e2244f7e34558c3878027a7978a4a85f3f49176e3c` |
+| `services/worker/qemu_probe.py` | `e8877b1ed1e8d753b13bd83ec0bddc315307ac67e00dfcb23ff18aefff694f7a` | `e8877b1ed1e8d753b13bd83ec0bddc315307ac67e00dfcb23ff18aefff694f7a` |
+| `services/worker/systemd/formationai-worker.service` | `365ff96d18bff7da7e8a145468779978e648cd0c0da7546251555ed645827b9c` | `365ff96d18bff7da7e8a145468779978e648cd0c0da7546251555ed645827b9c` |
+| `services/worker/worker_workspace.py` | `7f9b22756833062af0c70cb27b5aec5ea988c9f26312e83018481b6a6111f694` | `7f9b22756833062af0c70cb27b5aec5ea988c9f26312e83018481b6a6111f694` |
+
+The deployed directory had no usable Git metadata:
+`git -C /opt/formationai rev-parse HEAD` returned `unavailable`. A deployed
+`git status` was therefore not obtained, so the overall checkout commit and
+status cannot be determined; the worker subtree itself matches the pinned
+commit.
+
+The loaded service settings were `User=formationai-worker`,
+`Group=formationai-worker`, `SupplementaryGroups=kvm`, and
+`DevicePolicy=closed`. Effective `DeviceAllow` entries included `/dev/kvm rw`,
+`/dev/null rw`, and `char-rtc r`. KVM access was tested in the pinned
+repository's transient systemd service probe, with the worker user,
+supplementary `kvm` group, closed device policy, and `/dev/kvm rw` allow rule;
+it passed. The earlier direct Unix-account check omitted the supplementary
+group and was not a test of the service context.
+
+The VM remains `TERMINATED`; the worker and reverse tunnel remain stopped. No
+job was submitted, and no VM changes were made during this correction.
+
+## Disposable fixed-fixture verification preflight: December 3, 2026
+
+The current checkout was `af2f3786c232ecb3c3bf656dfd4c8651473af1f6`. The only
+worktree change was this verification record. The API, Compose, worker, and
+fixture-policy source paths reviewed for compatibility had no differences from
+`e48801229eb56bba0c5a978d0a20b92c9e8212cb`; their fixed-fixture routes,
+approval gates, and worker claim/heartbeat/completion contracts were reviewed
+statically.
+
+The run stopped at the token gate. Hash-only comparisons did not confirm that
+the worker token in `/etc/formationai/worker.env` matched the token configured
+in either existing local API container or the local `.env.phase2` source. No
+token or hash was displayed. Since equality could not be confirmed, no tunnel
+or worker was started, and no task, preview, or job was created.
+
+The VM was briefly started for this preflight. The installed worker service
+remained inactive and disabled; its effective user/group, supplementary KVM
+group, device policy, and `/dev/kvm` allow rule matched the pinned unit. The
+VM was stopped and verified `TERMINATED`. No disposable Compose containers or
+volumes were created, and no existing containers or volumes were changed.
+Temporary preflight files were removed. The Phase 2 checklist remains open;
+there is no job result or job ID, and generated-code execution remains
+disabled. Incremental cloud billing was not queried.
+
+## Controlled fixed-fixture attempt: December 3, 2026
+
+The checkout HEAD was
+`af2f3786c232ecb3c3bf656dfd4c8651473af1f6`; the only worktree modification
+was this verification record. Static review found no API, Compose, worker, or
+fixture-policy source differences from worker commit
+`e48801229eb56bba0c5a978d0a20b92c9e8212cb`, and the documented worker/API
+routes and fixed-fixture request/response contracts aligned.
+
+A uniquely named disposable Compose project,
+`formationai-fixed-run-b5bdbdf4`, was started with the mock planner, its own
+PostgreSQL volume, and API bound only to `127.0.0.1:18080`. PostgreSQL and the
+planner had no published host ports. A read-only query found zero queued or
+running jobs before the VM was started.
+
+The disposable API's configured worker-token hash did not match the hash
+obtained from the worker environment file. Neither value nor either hash was
+displayed. The VM had to be started briefly to perform this check because it
+was terminated; the service remained inactive/disabled with zero restarts.
+The mismatch stopped the run before opening a tunnel or starting the worker.
+No task, preview, or job was created, and no Phase 2 checklist item was
+completed.
+
+The VM was returned to `TERMINATED`. Only this run's Compose project and
+PostgreSQL volume were removed; no pre-existing containers or volumes were
+changed. Temporary credentials and the Compose override were removed. No job
+ID or result exists. Incremental cloud billing was not queried, and
+generated-code execution remains disabled.
+
+## Controlled fixed-fixture attempt blocked before job submission: December 3, 2026
+
+The checkout was `af2f3786c232ecb3c3bf656dfd4c8651473af1f6`; the deployed
+worker source was previously verified against
+`e48801229eb56bba0c5a978d0a20b92c9e8212cb`. Static review confirmed the API's
+fixed-preview and job routes match the worker contract. No application source
+was changed.
+
+A fresh Compose project, `formationai-fixedverify-20260618-9a7f3b2c`, used a
+new PostgreSQL volume, the mock planner, no published PostgreSQL or planner
+ports, and an API bound only to `127.0.0.1:18180`. A process-only random
+database password was used; `.env.phase2` was not modified. The API became
+ready, and a read-only database query found zero queued or running jobs. The
+pre-existing `formationai-fixed-run-dfee772c` project on port 18080 was left
+untouched.
+
+The first hash-only token comparison during this attempt reported a mismatch.
+A subsequent exact in-memory comparison confirmed that `.env.phase2`, the
+effective Compose configuration, `/etc/formationai/worker.env`, and the
+running disposable API container all had the same worker token. No token or
+hash was displayed or logged, and the VM's worker token was not changed.
+
+An initial tunnel invocation did not establish the reverse forward. The
+PuTTY-compatible retry bound the reverse endpoint to VM loopback
+`127.0.0.1:18080` and forwarded to workstation loopback
+`127.0.0.1:18180`; a claim request using only a diagnostic invalid token
+returned HTTP 401. The worker was not started before this route check.
+
+The installed worker service did not pass its health gate. The start and
+observation command returned nonzero; the subsequent service state was
+`inactive/dead`, `MainPID=0`, and `NRestarts=0`. Systemd reported
+`NeedDaemonReload=yes`; the effective loaded settings showed
+`User=formationai-worker`, `Group=formationai-worker`,
+`SupplementaryGroups=kvm`, `DevicePolicy=closed`, and `/dev/kvm rw`. No
+daemon reload was run. The available journal tail contained start/stop events
+ending in SIGTERM (`status=143`) at 10:14 UTC, but did not establish a
+contemporaneous healthy polling interval for this attempt. The worker was
+stopped and no task, preview, or job was created; the queue remained empty.
+
+Cleanup completed: the tunnel was closed, the VM was verified `TERMINATED`,
+and only this attempt's Compose containers and PostgreSQL volume were removed.
+The existing Compose project and its volumes remained untouched, and the
+temporary Compose override was removed. Port 18180 was free afterward. The
+Phase 2 checklist remains open; no job ID or terminal result exists.
+Incremental cloud billing was not queried, so the exact spend against the
+reported $22 headroom is unverified. Generated-code execution remains
+disabled.
+
+## Local container regression: December 14, 2026
+
+The fixed-fixture worker, guest image staging, workspace recovery, and QEMU
+probe unit suites passed 38 tests under a non-root Linux container with no
+network access. The QEMU tests used fake executables, not a KVM guest. The
+container had no `/dev/kvm`; this does not validate the deployed systemd
+service, real worker/API integration, or an untrusted-code boundary.
+
+The full planner suite passed three tests inside the orchestrator image with
+external calls stubbed and container networking disabled. The job
+authorization suite passed against a separate disposable PostgreSQL instance,
+API, and mock planner; it verified stale approvals, changed artifacts, and
+cross-owner access. Its temporary database contains test records and is not
+suitable for a fresh rerun. Existing databases were not used for this suite.
+
+Phase 2's deployment and security review gates remain open, and generated-code
+execution remains disabled.
+
+## KVM service preflight: December 14, 2026
+
+The stopped development VM was started for a bounded service preflight.
+The first IAP SSH attempt closed before the host could be inspected; the VM
+was stopped. A second start with a boot-readiness delay reached the host.
+Systemd reported the worker unit loaded, disabled, and inactive with
+`MainPID=0`, `NRestarts=0`, and `NeedDaemonReload=no`. The KVM device, worker
+source, and worker environment file were present. Neither the service nor the
+reverse tunnel was started, and no credentials were changed or jobs created.
+The VM was stopped and verified `TERMINATED` after each attempt.
+
+A local dry run produced a PuTTY-compatible reverse-tunnel command, but no
+tunnel was opened or validated. Actual cloud spend was not queried. These
+checks do not establish worker health, real API integration, or isolation;
+the Phase 2 deployment and security review gates remain open.
+
+## KVM tunnel readiness attempts: December 15, 2026
+
+Two bounded attempts used the stopped development VM and the disposable local
+test database, whose queued and running job count was zero. The first stopped
+before API setup because SSH argument quoting broke the remote token check.
+The second reached the host and started a temporary API configured for the
+existing worker token, without modifying the worker environment file. Its
+reverse-tunnel readiness probe failed, so the worker was not started and no
+job was submitted. The probe did not establish the failure's cause.
+
+After each attempt the VM was verified `TERMINATED`. The temporary API was
+removed, no task-specific IAP tunnel process remained, and the disposable
+database still had no queued or running jobs. The existing disposable stack
+was left running. Actual cloud spend was not queried; published VM compute
+pricing excludes additional charges. Deployed service, real worker/API job,
+and security review gates remain open.
+
+## Transient host probe: December 16, 2026
+
+The operator copied the updated probe scripts to a temporary directory on the
+development VM and ran the transient systemd host check. The first attempt
+failed because the worker account could not traverse the directory. After
+the operator allowed traversal and script reads, the probe reported success:
+memory, CPU, process, and 512 MiB per-file limits were applied; the worker
+account opened `/dev/kvm`; loopback connections succeeded; and a connection
+to a non-loopback local listener was denied.
+
+This is operator-reported transient-service evidence, not a validation of the
+installed worker, its tunnel, API integration, aggregate disk quota, or
+isolation of untrusted code. No job was executed by the probe. The latest
+reported VM status was running; its subsequent status and temporary-file
+cleanup have not been verified. Generated-code execution remains disabled.
+
+A subsequent read-only systemd query reported the installed worker inactive,
+with no main process or restarts and no pending daemon reload. Its loaded
+file-size limit was unlimited and its inaccessible-path list empty, so the
+updated unit was not verified as installed. The query also showed systemd
+reports multiple device entries separately and normalizes network ranges;
+the local preflight was updated to handle those forms. It has not yet been
+validated against the updated installed unit on the host.
+
+The operator reported that `/run/docker.sock`, `/var/run/docker.sock`, and
+`/var/lib/docker` were absent. A transient systemd test with
+`InaccessiblePaths=/run/docker.sock` exited with status 226 before running
+`/usr/bin/true`. Consequently the proposed unit's mandatory inaccessible-path
+settings are a deployment blocker on this host. Do not install or start the
+updated unit until the path policy is redesigned and validated without
+weakening Docker-access denial. The installed worker was not changed by this
+transient test.

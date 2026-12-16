@@ -26,10 +26,15 @@ if ($key) {
 $bytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-$token = [Convert]::ToBase64String($bytes).Replace('+','-').Replace('/','_').TrimEnd('=')
+$plannerToken = [Convert]::ToBase64String($bytes).Replace('+','-').Replace('/','_').TrimEnd('=')
+$workerBytes = New-Object byte[] 32
+$workerRng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $workerRng.GetBytes($workerBytes) } finally { $workerRng.Dispose() }
+$workerToken = [Convert]::ToBase64String($workerBytes).Replace('+','-').Replace('/','_').TrimEnd('=')
 $lines = @(
     "LOCAL_LOGIN_PASSWORD=$password",
-    "INTERNAL_PLANNER_TOKEN=$token",
+    "INTERNAL_PLANNER_TOKEN=$plannerToken",
+    "JOB_WORKER_TOKEN=$workerToken",
     "PLANNER_PROVIDER=$provider",
     "OPENAI_API_KEY=$key",
     "OPENAI_MODEL=$model"

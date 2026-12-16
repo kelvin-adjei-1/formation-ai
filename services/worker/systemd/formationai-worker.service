@@ -32,6 +32,7 @@ AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock /var/lib/docker
 PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
@@ -52,6 +53,7 @@ MemorySwapMax=0
 CPUQuota=100%
 TasksMax=128
 LimitNOFILE=1024
+LimitFSIZE=512M
 LimitCORE=0
 
 [Install]
