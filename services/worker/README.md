@@ -22,7 +22,8 @@ tested only for the fixed-fixture worker.
 continuously polling, non-root service. It uses a dedicated account with
 device access limited to `/dev/kvm` and `/dev/null`, a persistent private
 state directory, loopback-only IP filtering, and systemd CPU, memory, process,
-and device limits. The supervisor sleeps between empty queue polls; systemd
+and device limits. It explicitly makes Docker socket and Docker state paths
+inaccessible. The supervisor sleeps between empty queue polls; systemd
 restarts it after an unexpected error. Its QEMU subprocess receives a cleared
 environment and no guest network device. The CLI remains one-shot unless
 `--continuous` is supplied. The continuous supervisor retains its validated
@@ -69,8 +70,11 @@ newer and cgroup v2, install Python 3 and QEMU
    JOB_WORKER_TOKEN=<worker-token>
    ```
 
-   Set `JOB_WORKER_TOKEN` to the same worker secret configured for the API.
-   Do not commit or log this file.
+   Set `JOB_WORKER_TOKEN` to the worker secret generated in the local
+   `.env.phase2` file and configured for the API. Copy it through a secure
+   channel; do not commit or log this file. After changing the token in
+   `.env.phase2`, recreate the Compose API container so it receives the new
+   value, and update and restart the worker with that same token.
 4. Install the unit at
    `/etc/systemd/system/formationai-worker.service`, reload systemd, then
    verify it:
@@ -98,6 +102,17 @@ newer and cgroup v2, install Python 3 and QEMU
 6. With the tunnel available, enable and start the worker:
    `sudo systemctl enable --now formationai-worker.service`.
 
+After starting the service, run `python3 scripts/check_worker_service.py` on
+the host. This read-only check observes the service for 15 seconds and fails
+if systemd requires a reload, the service is not running, its process or
+restart count changes, or required effective service-hardening properties
+differ from the unit policy, including the 512 MiB per-file size limit. This
+per-file limit is not an aggregate disk quota. It does not start the service,
+verify API polling or prove isolation. If a reload is needed, investigate the
+unit changes before running `sudo systemctl daemon-reload`; the reload alone
+does not restart an already-running worker or apply changed environment
+settings to it.
+
 The worker's `IPAddressDeny`/`IPAddressAllow` restrictions require functional
 systemd IP filtering on cgroup v2. Verify the unit, loopback API access,
 rejection of external worker connections, KVM access, cgroup resource limits,
@@ -112,13 +127,14 @@ with a short-lived transient service that runs no job:
 sudo sh scripts/check-worker-systemd-host.sh formationai-worker
 ```
 
-The probe applies the unit's device, network, CPU, memory, and process limits
-to the specified non-root account. It verifies those cgroup values, opens
-`/dev/kvm`, connects over loopback, and confirms a connection to a temporary
-listener on the host's non-loopback address is denied. No external endpoint is
-contacted. systemd removes the transient unit after it exits. This checks host
-support for these controls; it does not validate the installed worker unit,
-API tunnel, credential isolation, or an untrusted-code boundary.
+The probe applies the unit's device, network, CPU, memory, process, and
+per-file size limits to the specified non-root account. It verifies those
+effective values, opens `/dev/kvm`, connects over loopback, and confirms a
+connection to a temporary listener on the host's non-loopback address is
+denied. No external endpoint is contacted. systemd removes the transient unit
+after it exits. This checks host support for these controls; it does not
+validate the installed worker unit, aggregate disk quota, API tunnel,
+credential isolation, or an untrusted-code boundary.
 
 The guest in `guest/fixture.Dockerfile` contains the fixed fixture and patch.
 It checks their identities, performs the exact known transformation (not a

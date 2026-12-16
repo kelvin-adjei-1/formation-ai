@@ -22,11 +22,13 @@ powershell -ExecutionPolicy Bypass -File scripts/setup-planning.ps1
 docker compose --env-file .env --env-file .env.phase2 -f infra/compose.yaml up --build -d
 ```
 
-The setup script asks for a local password and optionally an OpenAI API key.
+The setup script asks for a local password and optionally an OpenAI API key,
+and generates separate planner and worker tokens.
 Leave the key blank for a deterministic mock; to use OpenAI, provide a key and
 model ID. The script creates an ignored `.env.phase2` file; it will not
 overwrite an existing file. Never commit or share it. Guard access to it on
-your computer because it contains the password and provider credentials.
+your computer because it contains the password and service credentials.
+The Compose stack refuses to start if the generated worker token is missing.
 
 Open http://localhost:4200 and sign in with the password you chose. Submit a
 task, inspect the plan's source and pinned commit, and approve or reject it.
