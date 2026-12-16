@@ -73,6 +73,12 @@ with loopback IP filtering and cgroup resource limits. Neither the unit nor
 real-API/tunnel integration has been validated on a deployed host. This
 template runs only the fixed fixture and is not a boundary for untrusted code.
 
+The updated transient host probe passed on the Linux/KVM development host,
+including the 512 MiB per-file limit. A separate read-only installed-service
+check has mocked regression tests but has not been validated on that host;
+systemd settings alone would not prove isolation. See
+[verification](verification.md) for the probe's scope.
+
 ## Define trust boundaries and policy
 
 - [x] Document assets, trust boundaries, attacker-controlled inputs, and
@@ -121,10 +127,10 @@ template runs only the fixed fixture and is not a boundary for untrusted code.
 - [ ] Validate the fixed-fixture systemd service template on the target
   Debian 12 or Ubuntu 24.04 KVM host, including cgroup-v2 IP filtering, KVM
   device permissions, resource limits, restart behavior, and the IAP reverse
-  tunnel. The transient cgroup, IP, and KVM probe passed on the development
-  host; the installed service, restart behavior, and IAP tunnel remain
-  unverified. This is deployment plumbing only and does not satisfy the
-  untrusted-code boundary.
+  tunnel. The transient cgroup, IP, KVM, and file-size probe passed on the
+  development host; the installed service, restart behavior, and IAP tunnel
+  remain unverified. This is deployment plumbing only and does not satisfy
+  the untrusted-code boundary.
 - [ ] Keep the worker outside the API container and deny access to the Docker
   socket, host repository, database credentials, planner credentials, and
   unrelated host files.

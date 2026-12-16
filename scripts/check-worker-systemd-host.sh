@@ -66,4 +66,5 @@ systemd-run \
     --property=MemorySwapMax=0 \
     --property=CPUQuota=100% \
     --property=TasksMax=128 \
+    --property=LimitFSIZE=512M \
     /usr/bin/python3 "$probe" "$host_address"

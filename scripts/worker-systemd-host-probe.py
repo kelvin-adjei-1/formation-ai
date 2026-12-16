@@ -3,11 +3,13 @@
 import ipaddress
 import os
 from pathlib import Path
+import resource
 import socket
 import sys
 
 
 CGROUP_ROOT = Path("/sys/fs/cgroup")
+EXPECTED_FILE_SIZE_LIMIT = 512 * 1024 * 1024
 EXPECTED_MEMORY_MAX = 1024 * 1024 * 1024
 EXPECTED_MEMORY_SWAP_MAX = "0"
 EXPECTED_TASKS_MAX = "128"
@@ -38,6 +40,10 @@ def _check_resource_limits(cgroup: Path) -> None:
     quota, period = map(int, _read_cgroup_file(cgroup, "cpu.max").split())
     if quota <= 0 or period <= 0 or quota != period:
         raise RuntimeError("The transient service CPU quota is not applied.")
+
+    soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+    if (soft_limit, hard_limit) != (EXPECTED_FILE_SIZE_LIMIT, EXPECTED_FILE_SIZE_LIMIT):
+        raise RuntimeError("The transient service file-size limit is not applied.")
 
 
 def _check_kvm_device() -> None:
@@ -86,7 +92,7 @@ def main() -> None:
         raise RuntimeError("Provide the host's non-loopback IPv4 address.")
     cgroup = _current_cgroup()
     _check_resource_limits(cgroup)
-    print("PASS: systemd memory, CPU, and process limits are applied.")
+    print("PASS: systemd memory, CPU, process, and per-file size limits are applied.")
     _check_kvm_device()
     print("PASS: worker account can open /dev/kvm under the device policy.")
     _check_network_policy(sys.argv[1])

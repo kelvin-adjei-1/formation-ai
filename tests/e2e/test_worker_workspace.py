@@ -67,6 +67,16 @@ class WorkerWorkspaceTests(unittest.TestCase):
                     self.fail("A concurrent worker acquired the lock.")
             self.assertTrue(active_workspace.exists())
 
+    def test_exit_reaps_workspace_left_by_worker_exception(self):
+        with self.assertRaisesRegex(RuntimeError, "worker stopped"):
+            with worker_workspace(self.root) as root:
+                workspace = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=root))
+                (workspace / "kernel").write_bytes(b"staged image")
+                raise RuntimeError("worker stopped")
+
+        with worker_workspace(self.root) as root:
+            self.assertEqual(sorted(path.name for path in root.iterdir()), [".worker.lock"])
+
     def test_unexpected_symlink_is_not_followed_or_removed(self):
         target = self.directory / "outside"
         target.mkdir()
